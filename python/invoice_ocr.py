@@ -3,6 +3,7 @@ import re
 import sys
 import unicodedata
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 
@@ -34,11 +35,28 @@ def parse_fields(source):
         code = re.search(r"(?<!\d)(?:\d{12}|\d{10})(?!\d)", text)
         if code:
             fields["invoiceCode"] = code[0]
-    total = re.search(r"(?:小写\)?|价税合计|总金额)[:¥\s]*(-?\d[\d,]*\.\d{2})", text)
-    amounts = re.findall(r"-?\d[\d,]*\.\d{2}(?!\d)", text)
-    if amounts:
-        fields["amount"] = (total[1] if total else amounts[-1]).replace(",", "")
+    amount = parse_amount(text)
+    if amount is not None:
+        fields["amount"] = amount
     return fields
+
+
+def parse_amount(text):
+    # PDF content streams can put the last item tax after all three totals.
+    text = re.sub(r"(?<=\d),(?=\d{3}(?:,|\.))", "", text)
+    money = r"(-?\d{1,12}\.\d{2})(?!\d)"
+    for label in (r"小写\)?", r"价税合计", r"总金额"):
+        match = re.search(label + r"[:¥\s]*" + money, text)
+        if match:
+            return match[1]
+    marked = re.findall(r"¥\s*" + money, text)
+    if len(marked) == 3:
+        net, tax, gross = map(Decimal, marked)
+        if net + tax == gross:
+            return marked[2]
+    values = re.findall(r"(?<![\d.])" + money, text)
+    # When values conflict, leave the amount for review instead of guessing.
+    return values[0] if len(values) == 1 else None
 
 
 def recognize(path):
@@ -46,10 +64,12 @@ def recognize(path):
         import pymupdf
         with pymupdf.open(path) as doc:
             page = doc[0]
-            text = page.get_text()
-            fields = parse_fields(text)
-            if all(key in fields for key in ("invoiceNumber", "amount", "date")):
-                return text
+            # Read in visual order first so the small-print total stays next to its label.
+            for sort in (True, False):
+                text = page.get_text(sort=sort)
+                fields = parse_fields(text)
+                if all(key in fields for key in ("invoiceNumber", "amount", "date")):
+                    return text
             scale = min(2.5, 2400 / max(page.rect.width, page.rect.height))
             data = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale)).tobytes("png")
     else:
