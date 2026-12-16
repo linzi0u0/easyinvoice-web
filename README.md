@@ -1,59 +1,28 @@
-# easyinvoice-web
+# EasyInvoice 发票工作台
 
-Next.js (App Router, TypeScript) web UI for batch invoice checking against the
-National VAT invoice verification platform (`https://inv-veri.chinatax.gov.cn`).
+默认构建为 Next.js 静态站点。浏览器按顺序处理文件，使用 PDF.js、jsQR 和 Tesseract.js 读取票面，识别资源均由本站提供。首次识别图片时需下载模型。发票原件和结果只保留在当前页面，刷新前请导出 ZIP（CSV 和 JSON）。生成的预览图仅供校对。
 
-## Structure
+- 每批最多 100 份，单份最多 20 MB。支持 PDF 第一页、JPG、PNG、WebP。
+- 识别结果需要人工复核，尤其是金额的含税口径。汇总包括重复票号及未查验的已填金额。
+- 校对时可逐项复制，打开全国增值税发票查验平台完成查验后，在工作台手动记录结果。未接入税务查验 API。
 
-- `app/page.tsx` — batch UI: folder upload (`webkitdirectory`), recognize, verify, switch IP
-- `app/api/upload/route.ts` — saves uploaded files to `.data/uploads/`
-- `app/api/recognize/route.ts` — runs `python/invoice_ocr.py` (ddddocr) on the file, parses invoice fields
-- `app/api/verify/route.ts` — runs `python/verify.py`
-- `app/api/proxy/route.ts` — status / switch proxy via `python/proxy_ctl.py`
-- `python/captcha_ocr.py` — HSV color masks (red/blue/yellow/dark) → ddddocr (probability) → confidence
-- `python/invoice_ocr.py` — invoice field OCR
-- `python/verify.py` — verify flow orchestrator: runs `runner/verify.mjs` (ego-browser), handles rate-limit retry
-- `python/proxy_ctl.py` — toggles Windows system proxy between `127.0.0.1:7897` and `127.0.0.1:17890`
-- `python/proxy_manager.py` — starts XSUS mihomo instance on 17890 (controller 19090), low-latency node pick, health check
-- `runner/verify.mjs` — ego-browser script: open page, fill the invoice, captcha OCR, submit, classify outcome
+## 本地开发和构建
 
-## Setup
+使用 Node.js 24 和 npm。
 
-```bash
-npm install --ignore-scripts
-python -m pip install ddddocr
-npm run dev
+```sh
+npm ci --ignore-scripts
+npm test
+npm run dev -- --hostname 127.0.0.1 --port 45100
 ```
 
-Open http://localhost:3000, choose a folder of invoice images, then "Batch recognize" / "Batch verify".
-
-## Verify flow
-
-1. `verify.py` writes `.data/verify_input.json` and calls `ego-browser nodejs -e "await import('file:///…/runner/verify.mjs')"`
-2. `runner/verify.mjs` opens the platform, fills invoice number / date / amount, requests the captcha,
-   runs `captcha_ocr.py`, fills the answer (confidence must be ≥ 0.80), submits, and returns
-   `VERIFY_RESULT {...}` with outcome (`查验结果：…` / `验证码错误` / `验证码失效` / `rate-limited`)
-3. If outcome is `rate-limited`, `verify.py` switches the system proxy (`proxy_ctl.py switch`) and retries
-   with cookies cleared (up to 3 attempts)
-
-## Proxy manager
-
-- `proxy_manager.py ensure` → start `verge-mihomo.exe` with the XSUS profile on `mixed-port 17890`, `external-controller 127.0.0.1:19090`
-- `proxy_manager.py pick` → measure node delay via `/proxies/{node}/delay`, select the lowest-latency node
-- `proxy_manager.py health` → exit IP / latency via `https://api.ipify.org` through proxy 17890
-
-使用示例：
-
-```bash
-python python/proxy_manager.py ensure
-python python/proxy_manager.py pick
-python python/proxy_manager.py health
+```sh
+npm run build
+npm start -- -l tcp://127.0.0.1:45100
 ```
 
-## Results & packaging
+开发和构建前的脚本会从锁定的依赖复制模型、PDF 字体映射和 Worker 到 public/engines。仅发布 out/ 目录。静态服务器需要为 .mjs 提供 JavaScript MIME，为 .wasm 提供 application/wasm。请保持 .traineddata.gz 为原始压缩文件，交给识别库解压。
 
-- `python/invoice_ocr.py` accepts images and PDFs (PDF 第一页用 PyMuPDF 渲染成图片再 ddddocr)，
-  解析 发票号码 / 发票代码 / 开票日期 / 金额
-- 每次 verify 的结果存到 `.data/results/`（JSON + 结果页截图）
-- `GET /api/package` → `python/package_results.py` 打包 `.data/results/` → 返回 `results.zip` 下载
-- 前端有「下载结果包 (zip)」链接
+## 旧版本地集成
+
+保留 app/api、python 和 runner 中的原有 Windows 桌面集成。默认页面不调用这些接口，静态构建不含接口。仅在受信任的隔离本机环境中设置 EASYINVOICE_DESKTOP=1 才会启用旧路由。它们依赖本机 Python、桌面浏览器和代理配置，读写共享的 .data/，不能作为多用户服务公开。发布时不要设置此变量。
