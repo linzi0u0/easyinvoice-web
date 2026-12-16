@@ -10,10 +10,12 @@ National VAT invoice verification platform (`https://inv-veri.chinatax.gov.cn`).
 - `app/api/recognize/route.ts` — runs `python/invoice_ocr.py` (ddddocr) on the file, parses invoice fields
 - `app/api/verify/route.ts` — runs `python/verify.py`
 - `app/api/proxy/route.ts` — status / switch proxy via `python/proxy_ctl.py`
-- `python/captcha_ocr.py` — captcha pipeline: HSV color masks (red/blue/yellow/dark) → ddddocr (probability) → confidence
+- `python/captcha_ocr.py` — HSV color masks (red/blue/yellow/dark) → ddddocr (probability) → confidence
 - `python/invoice_ocr.py` — invoice field OCR
-- `python/verify.py` — verify runner (not wired yet, see below)
-- `python/proxy_ctl.py` — toggles Windows system proxy between two proxy ports
+- `python/verify.py` — verify flow orchestrator: runs `runner/verify.mjs` (ego-browser), handles rate-limit retry
+- `python/proxy_ctl.py` — toggles Windows system proxy between `127.0.0.1:7897` and `127.0.0.1:17890`
+- `python/proxy_manager.py` — starts XSUS mihomo instance on 17890 (controller 19090), low-latency node pick, health check
+- `runner/verify.mjs` — ego-browser script: open page, fill the invoice, captcha OCR, submit, classify outcome
 
 ## Setup
 
@@ -25,18 +27,25 @@ npm run dev
 
 Open http://localhost:3000, choose a folder of invoice images, then "Batch recognize" / "Batch verify".
 
-## What works
+## Verify flow
 
-- folder batch upload
-- invoice OCR + field extraction (发票号码 / 开票日期 / 金额) via ddddocr
-- captcha OCR with HSV color masks + probability confidence (tested pipeline:
-  red H≤12|≥168 S>170; blue H100–135 S>170; yellow H15–45 S>120 V>120; dark V<95; threshold 0.85)
-- proxy toggle between two local Clash ports
+1. `verify.py` writes `.data/verify_input.json` and calls `ego-browser nodejs -e "await import('file:///…/runner/verify.mjs')"`
+2. `runner/verify.mjs` opens the platform, fills invoice number / date / amount, requests the captcha,
+   runs `captcha_ocr.py`, fills the answer (confidence must be ≥ 0.80), submits, and returns
+   `VERIFY_RESULT {...}` with outcome (`查验结果：…` / `验证码错误` / `验证码失效` / `rate-limited`)
+3. If outcome is `rate-limited`, `verify.py` switches the system proxy (`proxy_ctl.py switch`) and retries
+   with cookies cleared (up to 3 attempts)
 
-## Not wired yet (TODO)
+## Proxy manager
 
-- `python/verify.py`: the actual tax platform query driver (browser automation +
-  encrypted submit) is not part of this commit.
-- `proxy_ctl.py` only toggles `ProxyServer` between `127.0.0.1:7897` and `127.0.0.1:17890`
-  (second instance: start `verge-mihomo.exe -f xsus.yaml -d <clash dir>` on 17890).
-- rate-limit detection ("您的访问过于频繁") and automatic proxy switch + cookie clear.
+- `proxy_manager.py ensure` → start `verge-mihomo.exe` with the XSUS profile on `mixed-port 17890`, `external-controller 127.0.0.1:19090`
+- `proxy_manager.py pick` → measure node delay via `/proxies/{node}/delay`, select the lowest-latency node
+- `proxy_manager.py health` → exit IP / latency via `https://api.ipify.org` through proxy 17890
+
+使用示例：
+
+```bash
+python python/proxy_manager.py ensure
+python python/proxy_manager.py pick
+python python/proxy_manager.py health
+```
