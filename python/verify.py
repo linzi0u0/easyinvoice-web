@@ -1,10 +1,20 @@
 import os
 import sys
 import json
+import time
 import subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, ".data")
+
+
+def save_result(fields, res):
+    d = os.path.join(DATA, "results")
+    os.makedirs(d, exist_ok=True)
+    name = str(fields.get("invoiceNumber") or "invoice") + "-" + str(int(time.time() * 1000)) + ".json"
+    with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+        json.dump({"fields": fields, "result": res}, f, ensure_ascii=False)
+    return name
 
 
 def run_runner(fields, clear_cookies):
@@ -40,6 +50,7 @@ def main():
         res = run_runner(fields, clear)
         if res.get("outcome") != "rate-limited":
             res["attempts"] = attempt + 1
+            res["saved"] = save_result(fields, res)
             print(json.dumps(res, ensure_ascii=False))
             return
         sw = switch_proxy()

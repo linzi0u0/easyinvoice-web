@@ -49,3 +49,11 @@ python python/proxy_manager.py ensure
 python python/proxy_manager.py pick
 python python/proxy_manager.py health
 ```
+
+## Results & packaging
+
+- `python/invoice_ocr.py` accepts images and PDFs (PDF 第一页用 PyMuPDF 渲染成图片再 ddddocr)，
+  解析 发票号码 / 发票代码 / 开票日期 / 金额
+- 每次 verify 的结果存到 `.data/results/`（JSON + 结果页截图）
+- `GET /api/package` → `python/package_results.py` 打包 `.data/results/` → 返回 `results.zip` 下载
+- 前端有「下载结果包 (zip)」链接

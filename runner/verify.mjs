@@ -21,6 +21,7 @@ try {
 
   const f = input.fields || {};
   const s = (x) => String(x ?? "").replace(/\s+/g, "");
+  if (f.invoiceCode) await page.fill("input.t-input__inner >> nth=0", s(f.invoiceCode));
   await page.fill("input.t-input__inner >> nth=1", s(f.invoiceNumber));
   await page.fill("input.t-input__inner >> nth=2", s(f.date));
   await page.fill("input.t-input__inner >> nth=3", s(f.amount));
@@ -66,7 +67,17 @@ try {
       const m = st.match(/查验结果：\S+/);
       outcome = m ? m[0] : "captcha-ok";
     }
-    result = { ok: true, outcome, hint: cap.hint, ocr, conf, answer: ans };
+    let detail = "";
+    if (st.includes("发票详情")) detail = st.slice(st.indexOf("发票详情")).slice(0, 800);
+    let screenshot = "";
+    try {
+      const rdir = path.join(ROOT, ".data", "results");
+      await fs.mkdir(rdir, { recursive: true });
+      const fn = (s(f.invoiceNumber) || "invoice") + "-" + Date.now() + ".png";
+      await page.screenshot({ path: path.join(rdir, fn) });
+      screenshot = fn;
+    } catch (e) { }
+    result = { ok: true, outcome, hint: cap.hint, ocr, conf, answer: ans, detail, screenshot };
   }
 } catch (e) {
   result = { ok: false, message: String(e) };

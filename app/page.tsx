@@ -106,6 +106,7 @@ export default function Home() {
         <button onClick={recognizeAll} disabled={busy || !rows.length}>Batch recognize</button>
         <button onClick={verifyAll} disabled={busy || !rows.length}>Batch verify</button>
         <button onClick={switchProxy} disabled={busy}>Switch IP</button>
+        <a href="/api/package" download>下载结果包 (zip)</a>
       </div>
 
       <table cellPadding={6} border={1} style={{ borderCollapse: "collapse", width: "100%" }}>
