@@ -17,6 +17,9 @@ for (const [name, bytes] of Object.entries(files)) {
     throw Error("Unexpected extension entry");
   const source = Buffer.from(bytes)
     .toString("utf8")
+    .replaceAll("https://www.vizsell.com/*", "http://127.0.0.1/*")
+    .replaceAll('"https://www.vizsell.com"', '"http://127.0.0.1:45106"')
+    .replaceAll('"https://vizsell.com"', '"http://127.0.0.1:45106"')
     .replaceAll("https://vizsell.com/plugin", "http://127.0.0.1:45107")
     .replaceAll("https://vizsell.com/*", "http://127.0.0.1/*")
     .replaceAll("https://vizsell.com/", "http://127.0.0.1:45106/")

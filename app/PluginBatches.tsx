@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, RefreshCw, ListChecks } from "lucide-react";
-import type { Row } from "./batch";
+import { Download, RefreshCw } from "lucide-react";
 
 type Batch = {
   id: string;
@@ -70,7 +69,25 @@ async function request(
   return binary ? response.blob() : response.json();
 }
 
-export function PluginBatches({ uid, rows }: { uid: string; rows: Row[] }) {
+export async function downloadBatch(
+  uid: string,
+  id: string,
+  kind: "excel" | "package",
+) {
+  const data = await request(uid, kind + "/" + id, undefined, true);
+  const a = document.createElement("a");
+  a.download = "batch-" + id + (kind === "excel" ? ".xlsx" : ".zip");
+  a.href = URL.createObjectURL(data);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+export function PluginBatches({
+  uid,
+  resume,
+}: {
+  uid: string;
+  resume: (id: string) => void;
+}) {
   const [batches, setBatches] = useState<Batch[]>();
   const [expanded, setExpanded] = useState("");
   const [items, setItems] = useState<Item[]>([]);
@@ -78,7 +95,7 @@ export function PluginBatches({ uid, rows }: { uid: string; rows: Row[] }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [created, setCreated] = useState(false);
+
   const revision = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -118,39 +135,10 @@ export function PluginBatches({ uid, rows }: { uid: string; rows: Row[] }) {
     };
   }, [refresh]);
 
-  async function create() {
-    if (!rows.length || busy || created) return;
-    setBusy(true);
-    try {
-      await request(uid, "batches", {
-        name: "网站导入 · " + new Date().toLocaleString("zh-CN"),
-        items: rows.map((r) => ({
-          invoiceCode: r.code,
-          invoiceNumber: r.number,
-          date: r.date,
-          amount: r.amount,
-        })),
-      });
-      setCreated(true);
-      setNotice(
-        "已创建批次。请到插件工作台点击「刷新」，选择对应批次开始处理。",
-      );
-      await refresh();
-    } catch (e) {
-      setNotice(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
   async function save(id: string, kind: "excel" | "package") {
     setBusy(true);
     try {
-      const data = await request(uid, kind + "/" + id, undefined, true);
-      const a = document.createElement("a");
-      a.download = "batch-" + id + (kind === "excel" ? ".xlsx" : ".zip");
-      a.href = URL.createObjectURL(data);
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      await downloadBatch(uid, id, kind);
     } catch (e) {
       setNotice(errorText(e));
     } finally {
@@ -159,22 +147,6 @@ export function PluginBatches({ uid, rows }: { uid: string; rows: Row[] }) {
   }
   return (
     <section className="pluginQueue">
-      <div className="queueIntro">
-        <div>
-          <h3>插件辅助查验</h3>
-          <p>
-            将已校对的票号、代码、日期和金额同步到插件。请在官网逐张完成验证码和提交。
-          </p>
-        </div>
-        <button
-          className="btn primary"
-          disabled={!rows.length || busy || created || !batches}
-          onClick={create}
-        >
-          <ListChecks />
-          {created ? "已建批" : "创建批次 · " + rows.length + " 份"}
-        </button>
-      </div>
       {notice && <p role="status">{notice}</p>}
       <div className="queueHead">
         <h3>处理进度</h3>
@@ -187,7 +159,7 @@ export function PluginBatches({ uid, rows }: { uid: string; rows: Row[] }) {
       ) : !batches ? (
         <p>正在读取批次…</p>
       ) : !batches.length ? (
-        <p>暂无批次。可从这里创建，也可在插件里导入发票。</p>
+        <p>还没有查验记录。请先上传发票并点击「开始查验」。</p>
       ) : null}
       {batches?.map((b) => {
         const processed = b.done + b.failed;
@@ -210,6 +182,11 @@ export function PluginBatches({ uid, rows }: { uid: string; rows: Row[] }) {
                 {b.total - processed - b.running} 排队中
               </small>
               <div className="queueLinks">
+                {processed < b.total && (
+                  <button disabled={busy} onClick={() => resume(b.id)}>
+                    继续查验
+                  </button>
+                )}
                 <button
                   aria-expanded={expanded === b.id}
                   onClick={() => {
@@ -248,7 +225,8 @@ export function PluginBatches({ uid, rows }: { uid: string; rows: Row[] }) {
         );
       })}
       <p>
-        此处展示本人在插件中确认的记录。ZIP 包含 Excel、JSON 和已保存的截图。
+        这里保存浏览器读取和本人记录的结果。ZIP 包含 Excel、JSON
+        和已保存的截图。
       </p>
     </section>
   );

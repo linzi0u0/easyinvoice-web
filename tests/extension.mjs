@@ -11,7 +11,7 @@ test("manifest entries are packaged, with no cookie or proxy access", () => {
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ["storage", "activeTab"]);
   for (const name of [
-    manifest.action.default_popup,
+    "popup.html",
     manifest.options_page,
     manifest.background.service_worker,
     ...manifest.content_scripts.flatMap((s) => s.js),
@@ -19,13 +19,14 @@ test("manifest entries are packaged, with no cookie or proxy access", () => {
     assert.ok(source(name).length);
 });
 
-async function fixture() {
+async function fixture(overrides = {}) {
   const sent = [];
   const job = {
     invoiceCode: "1234567890",
     invoiceNumber: "00000012",
     date: "20261010",
     amount: "88.20",
+    ...overrides,
   };
   class Field {
     constructor(placeholder) {
@@ -184,4 +185,105 @@ test("capture requires the matching job tab and an explicit click", async () => 
     assert.equal(sent.length, otherTab ? 0 : 1);
     if (!otherTab) assert.equal(sent[0].id, "t1");
   }
+});
+
+test("website mode records one exact result without editing the challenge or submitting", async () => {
+  const number = "00123456789012345678";
+  const { body, check, sent, inputs } = await fixture({
+    fromSite: true,
+    invoiceNumber: number,
+    id: "fixture1",
+  });
+  for (const text of [
+    "00123456789012345679 查验结果：一致",
+    number + " 验证码错误 查验结果：一致",
+    number + " 查验结果：不一致 查验结果：一致",
+  ]) {
+    body.innerText = text;
+    check();
+    assert.equal(sent.length, 0);
+  }
+  body.innerText = number + " 查验结果：查验一致";
+  check();
+  check();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].id, "fixture1");
+  assert.equal(sent[0].outcome, "查验一致");
+  assert.deepEqual(inputs[4].events, []);
+});
+
+test("website bridge ignores other origins, uses website session and stops at batch end", async () => {
+  const pages = [],
+    requests = [],
+    messages = [];
+  const loc = { origin: "https://vizsell.com" };
+  let listener, receive;
+  const window = {
+    postMessage: (m) => pages.push(m),
+    addEventListener: (_, fn) => (listener = fn),
+  };
+  window.top = window;
+  const chrome = {
+    runtime: {
+      id: "test",
+      sendMessage: async (msg) => {
+        messages.push(msg);
+        return { ok: true };
+      },
+      onMessage: { addListener: (fn) => (receive = fn) },
+    },
+  };
+  const task = {
+    id: "t1",
+    batchId: "b1",
+    invoiceNumber: "00000000000000000010",
+    invoiceCode: "",
+  };
+  async function fetch(url, options) {
+    requests.push(url);
+    assert.equal(options.credentials, "same-origin");
+    assert.equal(options.headers["X-Owner"], "a".repeat(64));
+    if (url.endsWith("/next")) return { status: 204 };
+    return {
+      ok: true,
+      json: async () => (url.endsWith("/start") ? task : { outcome: "一致" }),
+    };
+  }
+  vm.runInNewContext(source("site.js"), {
+    window,
+    chrome,
+    location: loc,
+    fetch,
+  });
+  const data = {
+    channel: "easyinvoice-site-v1",
+    kind: "start",
+    owner: "a".repeat(64),
+    items: [],
+  };
+  await listener({ source: window, origin: "https://example.test", data });
+  assert.equal(requests.length, 0);
+  await listener({ source: window, origin: loc.origin, data });
+  assert.deepEqual(
+    messages.map((m) => m.type),
+    ["site-ready", "site-open"],
+  );
+  const sender = { id: "test" };
+  assert.equal(
+    receive({ type: "site-result", id: "wrong" }, sender, () => {}),
+    undefined,
+  );
+  const answer = await new Promise((resolve) =>
+    receive(
+      { type: "site-result", id: "t1", outcome: "一致" },
+      sender,
+      resolve,
+    ),
+  );
+  assert.equal(answer.ok, true);
+  assert.deepEqual(
+    pages.map((e) => e.kind),
+    ["ready", "running", "recorded", "complete"],
+  );
+  assert.equal(requests.length, 3);
 });

@@ -1017,7 +1017,7 @@ form [role="alert"] {
   }
 }
 @media (max-width: 520px) {
-  .navlinks .howto + button {
+  .navlinks .usage {
     display: none;
   }
   .navlinks {
@@ -1134,5 +1134,42 @@ form [role="alert"] {
   }
   .queueItems > div {
     gap: 4px 12px;
+  }
+}
+.quickStatus {
+  border-radius: 12px;
+  padding: 14px 18px;
+  background: #e8f2ff;
+  color: #184d98;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+.quickStatus button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #164aa8;
+  font-weight: 600;
+}
+.quickStatus svg {
+  width: 16px;
+  height: 16px;
+}
+.navlinks.linked .pluginDownload,
+.navlinks.linked .howto {
+  display: none;
+}
+@media (max-width: 430px) {
+  .navlinks:not(.linked) .pluginDownload {
+    font-size: 0;
+  }
+  .navlinks:not(.linked) .pluginDownload svg {
+    display: block;
+    width: 17px;
   }
 }

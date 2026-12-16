@@ -7,6 +7,7 @@ const names = [
   "background.js",
   "index.html",
   "official.js",
+  "site.js",
   "popup.html",
   "popup.js",
   "style.css",

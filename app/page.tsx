@@ -31,6 +31,7 @@ import {
   type Row,
 } from "./batch";
 import { Tray, UploadArt, Wave } from "./art";
+import { useQuickCheck } from "./useQuickCheck";
 import { PluginBatches } from "./PluginBatches";
 import { read, stopOCR } from "./read";
 
@@ -250,8 +251,35 @@ export default function Home() {
   const nextId = useRef(0);
   const lock = useRef(false);
   const busy = rows.filter((r) => r.busy).length;
-  const blocked = !!busy || !!progress;
+  const quick = useQuickCheck(uid, setRows, () => setModal("install"));
+  const blocked = !!busy || !!progress || quick.active;
   const eligible = rows.filter((r) => complete(r) && !r.result);
+  function begin() {
+    if (!uid) {
+      setPanel("account");
+      return;
+    }
+    if (quick.phase === "paused" && quick.batch) {
+      quick.begin([], quick.batch);
+      return;
+    }
+    if (!rows.length) {
+      files.current?.click();
+      return;
+    }
+    const missing = rows.find((r) => !r.result && !complete(r));
+    if (missing) {
+      setNotice("请先补齐这张发票的票面信息。");
+      setModal(missing);
+      return;
+    }
+    if (!eligible.length) {
+      setPanel("verify");
+      return;
+    }
+    setNotice("");
+    quick.begin(eligible);
+  }
   async function exportRows() {
     setProgress("正在生成明细…");
     try {
@@ -358,6 +386,7 @@ export default function Home() {
         : "",
     );
     if (!batch.length) return;
+    if (quick.phase === "complete") quick.reset();
     lock.current = true;
     setQuery("");
     setFilter("全部");
@@ -413,10 +442,10 @@ export default function Home() {
             </span>
             EasyInvoice
           </div>
-          <div className="navlinks">
+          <div className={quick.ready ? "navlinks linked" : "navlinks"}>
             <a
               className="pluginDownload"
-              href="/downloads/easyinvoice-1.2.0.zip"
+              href="/downloads/easyinvoice-1.3.0.zip"
               download
               onClick={() => setModal("install")}
             >
@@ -426,11 +455,16 @@ export default function Home() {
             <button className="howto" onClick={() => setModal("install")}>
               安装教程
             </button>
-            <button onClick={() => setModal("help")}>
+            <button className="usage" onClick={() => setModal("help")}>
               <CircleHelp />
               使用指南
             </button>
 
+            {uid && (
+              <button disabled={blocked} onClick={() => setPanel("verify")}>
+                查验记录
+              </button>
+            )}
             <button
               disabled={blocked}
               className="btn access"
@@ -447,7 +481,7 @@ export default function Home() {
             <h1>发票工作台</h1>
             <p>
               {uid
-                ? "文件与明细将保存到个人空间。"
+                ? "上传发票后点「开始查验」，完成后自动保存并下载结果。"
                 : "游客文件仅在本机处理，登录后可保存记录。"}
             </p>
           </div>
@@ -462,17 +496,39 @@ export default function Home() {
             </button>
             <button
               className="btn primary"
-              disabled={blocked}
-              onClick={() => setPanel(uid ? "verify" : "account")}
+              disabled={!!busy || !!progress || quick.phase === "starting"}
+              onClick={quick.active ? quick.pause : begin}
             >
               <ShieldCheck />
-              批量查验
-              <span>
-                {!session.ready ? "插件辅助" : session.free ? "免费" : "按次"}
-              </span>
+              {quick.phase === "starting"
+                ? "正在打开…"
+                : quick.active
+                  ? "暂停查验"
+                  : !uid
+                    ? "登录后查验"
+                    : quick.phase === "paused"
+                      ? "继续查验"
+                      : !rows.length
+                        ? "上传发票"
+                        : !eligible.length && rows.every((r) => r.result)
+                          ? "查看结果"
+                          : "开始查验"}
+              {uid && !quick.active && eligible.length > 0 && (
+                <span>{eligible.length} 份</span>
+              )}
             </button>
           </div>
         </div>
+        {quick.message && (
+          <div className="quickStatus" role="status">
+            <span>{quick.message}</span>
+            {!quick.active && (
+              <button onClick={() => setPanel("verify")}>
+                查验记录 <ChevronRight />
+              </button>
+            )}
+          </div>
+        )}
         <div className="top">
           <section
             className={"drop" + (drag ? " drag" : "")}
@@ -668,20 +724,24 @@ export default function Home() {
               <span>
                 <small className="badge" data-status={status(r)}>
                   {r.busy && <LoaderCircle />}
-                  {r.result && !r.ref ? "手动 · " : ""}
+                  {r.result && !r.ref
+                    ? r.source === "官网页面"
+                      ? "官网 · "
+                      : "手动 · "
+                    : ""}
                   {status(r)}
                 </small>
               </span>
               <div className="ops">
                 <button
-                  disabled={!!r.busy || !!progress}
+                  disabled={!!r.busy || !!progress || quick.active}
                   onClick={() => setModal(r)}
                 >
                   校对查验
                   <ChevronRight />
                 </button>
                 <button
-                  disabled={!!r.busy || !!progress}
+                  disabled={!!r.busy || !!progress || quick.active}
                   aria-label={"移除" + r.file.name}
                   onClick={() =>
                     setRows((old) => old.filter((x) => x.id !== r.id))
@@ -701,16 +761,16 @@ export default function Home() {
         </footer>
       </main>
       {modal === "install" && (
-        <Modal title="安装 EasyInvoice 插件" close={() => setModal(null)}>
+        <Modal title="安装或更新查验插件" close={() => setModal(null)}>
           <div className="install">
             <div className="pluginHead">
               <div>
-                <strong>EasyInvoice 1.2.0</strong>
+                <strong>EasyInvoice 1.3.0</strong>
                 <p>桌面浏览器 · ZIP 压缩包</p>
               </div>
               <a
                 className="btn primary"
-                href="/downloads/easyinvoice-1.2.0.zip"
+                href="/downloads/easyinvoice-1.3.0.zip"
                 download
               >
                 <Download />
@@ -743,13 +803,13 @@ export default function Home() {
               <li>
                 <b>使用网站账号登录</b>
                 <p>
-                  点击插件图标，打开工作台。输入本站用户名和密码即可，无需再装
-                  Java。导入文件后核对字段，点击「创建批次」再开始处理。
+                  刷新本站并登录，上传发票后点击「开始查验」。无需打开插件面板或再次登录。
                 </p>
               </li>
             </ol>
             <p>
-              官网查验时请本人完成验证码和提交。如需截图，在查验结果页点击插件图标，选择「截取当前查验结果」，回工作台核对后保存。更新插件时请覆盖原文件夹并在扩展管理页点击「重新加载」。
+              请本人完成官网验证码与提交。系统会保存匹配的结论并下载本批
+              ZIP。更新插件时请覆盖原文件夹并在扩展管理页点击「重新加载」。
             </p>
           </div>
         </Modal>
@@ -773,9 +833,8 @@ export default function Home() {
             </p>
             <b>3　查验并导出</b>
             <p>
-              登录后可创建插件批次，查看进度并下载 Excel 和
-              ZIP。手动记录会单独标注来源。导出包包含全部明细的 CSV 和
-              JSON，不含原件。
+              点击「开始查验」，在官网核对字段，输入验证码并提交。请保留本站标签页。结果匹配后自动保存，本批完成后下载
+              ZIP。可从「查验记录」继续未完成的任务或重新下载。
             </p>
             <p>
               <LockKeyhole /> 关闭页面会清空工作台。个人空间的文件需单独删除。
@@ -797,6 +856,7 @@ export default function Home() {
               <button
                 className="btn primary"
                 onClick={() => {
+                  quick.reset();
                   setRows([]);
                   setNotice("");
                   setFilter("全部");
@@ -832,6 +892,7 @@ export default function Home() {
             refresh={refresh}
             close={() => setPanel(null)}
             logout={() => {
+              quick.reset();
               setRows([]);
               setQuery("");
               setNotice("");
@@ -862,8 +923,14 @@ export default function Home() {
         </Modal>
       )}
       {panel === "verify" && uid && (
-        <Modal title="批量查验" close={() => setPanel(null)} wide>
-          <PluginBatches uid={uid} rows={eligible} />
+        <Modal title="查验记录" close={() => setPanel(null)} wide>
+          <PluginBatches
+            uid={uid}
+            resume={(id) => {
+              setPanel(null);
+              quick.begin([], id);
+            }}
+          />
           {session.ready && (
             <div className="guide">
               <b>

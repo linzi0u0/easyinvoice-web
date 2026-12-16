@@ -111,6 +111,16 @@ class QueueService {
         return new Bundle(rows,images);
     }
 
+    View start(UUID owner, Create input) {
+        var unique=new HashSet<String>();
+        for(var item:input.items()) {
+            String key=(item.invoiceNumber().length()==8?item.invoiceCode():"")+":"+item.invoiceNumber();
+            if(!unique.add(key)) throw new ResponseStatusException(BAD_REQUEST,"批次中有重复发票，请移除后重试");
+        }
+        // Creating and claiming the first task share a transaction. A conflict leaves no extra batch.
+        return next(owner,create(owner,input));
+    }
+
     View next(UUID owner) { return next(owner,null); }
 
     View next(UUID owner,UUID batchId) {
@@ -133,6 +143,13 @@ class QueueService {
         t.updatedAt=Instant.now();
         t.attempts++;
         return view(t,null);
+    }
+
+    View observe(UUID owner,UUID id,String number,String outcome) {
+        users.locked(owner).orElseThrow(QueueService::missing);
+        if (!own(owner,id).invoiceNumber.equals(number))
+            throw new ResponseStatusException(CONFLICT,"结果票号不匹配");
+        return report(owner,id,new Report(outcome,"浏览器读取查验结果",null,false));
     }
 
     View release(UUID owner, UUID taskId) {

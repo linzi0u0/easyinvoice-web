@@ -140,6 +140,21 @@ class ApiTests {
         fail("Missing Excel sheet");
     }
 
+    @Test void quickStartRollsBackOnConflictAndRejectsDuplicateNumbers() {
+        var owner=account();
+        var input=new QueueService.Invoice("","00000000000000000010","20261210","100.00");
+        var one=new QueueService.Create("first",List.of(input));
+        var dup=new QueueService.Create("duplicate",List.of(input,input));
+        assertThrows(ResponseStatusException.class,()->service.start(owner,dup));
+        assertTrue(service.list(owner).isEmpty());
+        var active=service.start(owner,one);
+        assertEquals("running",active.status());
+        assertThrows(ResponseStatusException.class,()->service.start(owner,one));
+        assertEquals(1,service.list(owner).size());
+        service.report(owner,active.id(),new QueueService.Report("一致","浏览器读取查验结果",null,false));
+        assertNull(service.next(owner,active.batchId()));
+    }
+
     @Autowired PythonTools tools;
 
     @Test void mockPaymentSecretAndReplay() throws Exception {
