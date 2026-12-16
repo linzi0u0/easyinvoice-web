@@ -5,7 +5,7 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.*;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -21,8 +21,11 @@ class WebsiteIdentity {
     WebsiteIdentity(Accounts accounts, jakarta.servlet.http.HttpServletRequest request, @Value("${WEBSITE_API:}") String baseUrl) {
         this.accounts = accounts;
         this.request = request;
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(3));
+        // HttpURLConnection silently drops Origin, which the production website requires.
+        var http = java.net.http.HttpClient.newBuilder()
+            .version(java.net.http.HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(3)).build();
+        var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(10));
         client = baseUrl.isBlank() ? null : RestClient.builder()
             .baseUrl(baseUrl).requestFactory(factory)
