@@ -1,5 +1,5 @@
 export const extension = location.protocol === "chrome-extension:";
-export const root = extension ? "http://127.0.0.1:45101" : "";
+export const root = extension ? "https://vizsell.com/plugin" : "";
 export async function session() {
   return extension
     ? (await chrome.storage.session.get("token")).token

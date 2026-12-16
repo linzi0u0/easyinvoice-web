@@ -2,7 +2,11 @@
 
 ## 扩展和 Java 后端
 
-`extension/` 是独立的 Manifest V3 扩展。它使用 Spring Boot、Spring Data JPA、H2 和 Bearer JWT。扩展不依赖 Next.js 路由、桌面代理或 Node 服务。已有网站仍使用原有账号和文件库，两个系统不共享账号、订单或数据。
+[在网站下载扩展](https://vizsell.com/downloads/easyinvoice-1.1.0.zip)，也可从首页打开「安装教程」。`extension/` 是 Manifest V3 扩展。安装后直接使用网站用户名和密码登录，无需在用户电脑上运行 Java。网站和插件各自保持会话。网站文件库与插件处理批次分开保存。扩展导入的文件会发送至服务器识别，识别临时文件在处理后清理，创建批次后保存票面字段。
+
+### 线上运行
+
+`npm run build` 将扩展打包到 `out/downloads`。发布 `out/`，保留网站 `/api/` 服务。反代 `/plugin/api/` 至 `http://127.0.0.1:45102/api/`，覆盖 `X-Real-IP`，允许 21 MB 请求体，读取超时 80 秒。使用 `deploy/Dockerfile.java` 构建运行环境，挂载 JAR 到 `/service/api.jar`、发票识别与打包脚本到 `/service/python`、可持久化目录到 `/data`（UID 10001）。设置 `PORT=45102`、`BIND=0.0.0.0` 并仅映射主机回环端口，设置 `DB_URL=jdbc:h2:file:/data/invoices`、`JWT_SECRET` 和指向受信任内网网站账号服务的 `WEBSITE_API`。Java 调用网站账号服务验证身份，注销临时网站会话，按网站用户 ID 关联批次并签发令牌。线上关闭模拟支付。
 
 ### 本地运行
 
@@ -18,7 +22,7 @@ java -jar target/easyinvoice-1.0.0.jar
 Java 默认仅监听 `127.0.0.1:45101`。启动前请关闭占用同一端口的旧 `npm run api` 实例。默认数据库在 `.data/java/`。可通过 `PYTHON_BIN` 指定 Python 可执行文件，通过 `DB_URL` 指定 H2 URL。未提供 `JWT_SECRET` 时，服务每次启动生成新密钥，重启后需要重新登录。持久密钥应使用至少 32 个随机字节的 Base64 编码，通过环境变量注入。令牌有效期为 8 小时。
 
 1. 进入 `chrome://extensions`，启用开发者模式，选择“加载未打包的扩展程序”，选中仓库下的 `extension` 目录。
-2. 打开扩展弹窗，进入工作台。邮箱注册需至少 10 位密码，最多 72 字节。扩展的会话令牌仅保存在浏览器会话中。
+2. 打开扩展弹窗，进入工作台。使用网站账号登录。仅在未设置 WEBSITE_API 的本地预览中使用独立邮箱账号，注册密码至少 10 位、最多 72 字节。扩展的会话令牌仅保存在浏览器会话中。
 3. 每行输入一张发票。可以粘贴制表符或逗号分隔的代码、号码、YYYYMMDD 日期、金额。20 位数电票允许省略代码。也可以导入 PDF、PNG、JPEG，单文件不超过 20 MB。PDF 只识别第一页。核对字段后创建批次，每批最多 100 张。
 4. 点击“开始处理”。助手只填写能识别的空白票面字段。请核对票面、手动完成验证码并提交。见到明确结论后，点击“回传本票结果”，在工作台确认后保存并继续。若不能匹配当前票号和明确结论，请人工核对并录入。保存的是用户上报记录，不是服务端独立认证的凭证。
 5. 停止时保留当前任务，继续时优先恢复。遇到访问频繁会记录事件，至少暂停五分钟，待平台允许后手动继续。扩展不自动识别验证码、不切换代理、不清理 Cookie。
@@ -28,12 +32,12 @@ Java 默认仅监听 `127.0.0.1:45101`。启动前请关闭占用同一端口的
 
 ### Java API
 
-除注册和登录外均要求 `Authorization: Bearer <token>`。API 只面向本地使用。
+除注册和登录外均要求 `Authorization: Bearer <token>`。线上路径需在下表路径前加 `/plugin`。
 
 | 方法和路径 | 约定 |
 | --- | --- |
-| POST /api/auth/register、/api/auth/login | 传 email 和 password，分别返回 userId、token |
-| GET /api/me | 返回 email、plan、quota、used。免费模式 quota 为 -1 |
+| POST /api/auth/register、/api/auth/login | 传 username 和 password（本地独立模式可传 email），分别返回 userId、token |
+| GET /api/me | 返回 username、email、plan、quota、used。免费模式 quota 为 -1 |
 | POST /api/billing/order | 传 plan，模拟下单返回 orderId 和空 payUrl，不发起真实付款 |
 | POST /api/billing/callback | 仅测试用。需设置 BILLING_MOCK_SECRET，使用本人 JWT 及 X-Mock-Secret，传 orderId。每笔仅增加一次 10 次模拟额度 |
 | POST /api/recognize | multipart 字段 file，返回 text 和 fields |

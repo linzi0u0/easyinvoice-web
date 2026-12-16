@@ -26,23 +26,27 @@ class AccountsApi {
     private final BCryptPasswordEncoder passwords;
     private final JwtEncoder encoder;
     private final String mockSecret;
+    private final WebsiteIdentity website;
 
-    AccountsApi(Accounts accounts, Orders orders, BCryptPasswordEncoder passwords, JwtEncoder encoder,
+    AccountsApi(Accounts accounts, Orders orders, BCryptPasswordEncoder passwords, JwtEncoder encoder, WebsiteIdentity website,
                 @Value("${BILLING_MOCK_SECRET:}") String mockSecret) {
         this.accounts = accounts;
+        this.website = website;
         this.orders = orders;
         this.passwords = passwords;
         this.encoder = encoder;
         this.mockSecret = mockSecret;
     }
 
-    record Credentials(@NotBlank @Email @Size(max=200) String email,
-                       @NotBlank @Size(min=10,max=72) String password) {
+    record Credentials(@com.fasterxml.jackson.annotation.JsonAlias("username") @NotBlank @Size(max=200) String email,
+                       @NotBlank @Size(min=10,max=128) String password) {
         String normalized() { return email.trim().toLowerCase(Locale.ROOT); }
     }
 
     @PostMapping("/auth/register")
     Map<String,UUID> register(@Valid @RequestBody Credentials credentials) {
+        if (website.enabled()) return Map.of("userId",website.authenticate(credentials, true).id);
+        if (!credentials.normalized().matches("[^@ ]+@[^@ ]+[.][^@ ]+")) throw new ResponseStatusException(BAD_REQUEST,"请使用邮箱注册");
         if (credentials.password().getBytes(StandardCharsets.UTF_8).length > 72)
             throw new ResponseStatusException(BAD_REQUEST, "密码不能超过 72 字节");
         var user = new Account();
@@ -57,8 +61,8 @@ class AccountsApi {
 
     @PostMapping("/auth/login")
     Map<String,String> login(@Valid @RequestBody Credentials credentials) {
-        var user = accounts.findByEmail(credentials.normalized())
-            .filter(u -> credentials.password().getBytes(StandardCharsets.UTF_8).length<=72
+        var user = website.enabled() ? website.authenticate(credentials, false) : accounts.findByEmail(credentials.normalized())
+            .filter(u -> u.websiteName==null && credentials.password().getBytes(StandardCharsets.UTF_8).length<=72
                 && passwords.matches(credentials.password(),u.passwordHash))
             .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED,"邮箱或密码错误"));
         Instant now = Instant.now();
@@ -73,7 +77,7 @@ class AccountsApi {
     @GetMapping("/me")
     Map<String,Object> me(Authentication auth) {
         var user = accounts.findById(uid(auth)).orElseThrow();
-        return Map.of("email",user.email,"plan",user.plan,"quota",user.quota,"used",user.used);
+        return Map.of("username",Objects.requireNonNullElse(user.websiteName,user.email),"email",user.websiteName==null?user.email:"","plan",user.plan,"quota",user.quota,"used",user.used);
     }
 
     record Plan(@NotBlank @Size(max=40) String plan) {}
@@ -81,6 +85,7 @@ class AccountsApi {
 
     @PostMapping("/billing/order")
     Map<String,Object> order(Authentication auth,@Valid @RequestBody Plan body) {
+        if (website.enabled()) throw new ResponseStatusException(FORBIDDEN,"当前免费，暂不支持下单");
         var order = new Purchase();
         order.plan = body.plan();
         order.owner = uid(auth);

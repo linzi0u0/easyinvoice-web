@@ -15,7 +15,7 @@ async function run(action) {
   } catch (error) {
     notice(
       error.message === "Failed to fetch"
-        ? "无法连接本地服务，请先启动 Spring Boot。"
+        ? "无法连接工作台服务，请检查网络后重试。"
         : error.message,
     );
   } finally {
@@ -33,7 +33,7 @@ function element(tag, text, cls = "") {
 }
 async function load() {
   const user = await api("me");
-  $("who").textContent = user.email;
+  $("who").textContent = user.username || user.email;
   $("quota").textContent =
     (user.quota < 0 ? "免费使用" : "总次数 " + user.quota) +
     " · 已完成 " +
@@ -48,7 +48,7 @@ $("login").onsubmit = (e) => {
   e.preventDefault();
   run(async () => {
     const body = {
-      email: $("email").value.trim(),
+      username: $("email").value.trim(),
       password: $("password").value,
     };
     if (e.submitter.id === "register") await api("auth/register", body);
@@ -62,10 +62,7 @@ click("logout", async () => {
   await saveToken("");
   location.reload();
 });
-click("buy", async () => {
-  const order = await api("billing/order", { plan: "ten" });
-  notice("已创建模拟订单 " + order.orderId + "。当前免费，不会发起真实付款。");
-});
+
 $("files").onchange = () =>
   run(async () => {
     const files = Array.from($("files").files);
@@ -258,4 +255,9 @@ if (extension)
       notice("请核对官网结论，确认后保存并继续。");
     }
   });
+if (!extension) {
+  $("auth").querySelector("p").textContent =
+    "本地调试模式，使用本机服务注册的邮箱登录。";
+  $("email").placeholder = "本地账号邮箱";
+}
 if (await session()) await run(load);

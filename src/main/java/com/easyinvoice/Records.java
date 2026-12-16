@@ -17,6 +17,7 @@ abstract class Entry {
 @Entity @Table(name="users")
 class Account extends Entry {
     @Column(unique=true,nullable=false) String email;
+    String websiteName;
     String passwordHash;
     String plan = "free";
     int quota = -1;

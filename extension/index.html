@@ -11,7 +11,7 @@
       <nav>
         <strong>EasyInvoice</strong>
         <div>
-          <span id="who">本地服务</span
+          <span id="who">vizsell.com</span
           ><button hidden class="plain" id="logout">退出登录</button>
         </div>
       </nav>
@@ -20,15 +20,15 @@
       <section id="auth">
         <small>EASYINVOICE / 工作台</small>
         <h1>登录发票工作台</h1>
-        <p>使用本机 Java 服务账号，独立于网站账号。</p>
+        <p>使用 vizsell.com 的用户名和密码。新账号也可以登录网站。</p>
         <form id="login">
           <label
-            >邮箱<input
+            >用户名<input
               id="email"
-              type="email"
+              type="text"
               required
               autocomplete="username"
-              placeholder="name@example.com"
+              placeholder="网站用户名"
           /></label>
           <label
             >密码<input
@@ -36,7 +36,7 @@
               type="password"
               required
               minlength="10"
-              maxlength="72"
+              maxlength="128"
               autocomplete="current-password"
               placeholder="至少 10 位"
           /></label>
@@ -55,7 +55,13 @@
             <h1>发票批量查验</h1>
             <p id="quota"></p>
           </div>
-          <button class="plain" id="buy">模拟订单 · ¥1 / 10 次</button>
+          <a
+            class="link"
+            href="https://vizsell.com/"
+            target="_blank"
+            rel="noreferrer"
+            >打开官网工作台 ↗</a
+          >
         </div>
         <div class="columns">
           <section>
@@ -79,7 +85,10 @@
                   hidden /></label
               ><button id="create">创建批次</button>
             </div>
-            <p>识别结果将填入上方，核对后创建批次。每批最多 100 张。</p>
+            <p>
+              选中的文件会发送至 Vizsell
+              识别，原件临时处理。核对字段后创建批次，每批最多 100 张。
+            </p>
           </section>
           <section>
             <div class="bar">

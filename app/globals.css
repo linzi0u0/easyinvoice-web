@@ -939,3 +939,101 @@ form [role="alert"] {
     display: none;
   }
 }
+.navlinks .pluginDownload {
+  color: var(--blue);
+  font-weight: 600;
+  display: inline-flex;
+  font-size: 14px;
+  gap: 6px;
+}
+.install {
+  padding: 20px 24px 24px;
+}
+.pluginHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #f3f7ff;
+  padding: 14px;
+  border-radius: 12px;
+}
+.install p {
+  font-size: 13px;
+  line-height: 1.75;
+  color: #52637d;
+}
+.install code {
+  color: #1e54b8;
+  overflow-wrap: anywhere;
+}
+.install ol {
+  list-style: none;
+  padding: 0;
+  counter-reset: step;
+}
+.install li {
+  position: relative;
+  padding-left: 34px;
+  margin: 18px 0;
+  counter-increment: step;
+}
+.install li:before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  line-height: 24px;
+  border-radius: 50%;
+  background: #edf3ff;
+  color: var(--blue);
+  font-weight: 650;
+  text-align: center;
+}
+.install li p {
+  margin-top: 3px;
+}
+.install > p {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 760px) {
+  .navlinks .pluginDownload {
+    font-size: 12px;
+    gap: 3px;
+  }
+  .navlinks .pluginDownload svg {
+    width: 15px;
+  }
+  .navlinks .howto {
+    display: none;
+  }
+  .install {
+    padding: 16px;
+  }
+  .pluginHead {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 520px) {
+  .navlinks .howto + button {
+    display: none;
+  }
+  .navlinks {
+    gap: 9px;
+  }
+  .brand {
+    font-size: 16px;
+  }
+  .pluginHead .btn {
+    font-size: 12px;
+    padding: 0 10px;
+  }
+}
+@media (max-width: 355px) {
+  .navlinks .pluginDownload svg,
+  .brand span {
+    display: none;
+  }
+}

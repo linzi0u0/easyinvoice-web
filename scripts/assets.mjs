@@ -17,3 +17,4 @@ for (const lang of ["eng", "chi_sim"]) {
   const name = lang + ".traineddata.gz";
   copy("@tesseract.js-data/" + lang + "/4.0.0_best_int/" + name, name);
 }
+import "./extension.mjs";

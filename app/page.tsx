@@ -214,7 +214,9 @@ export default function Home() {
   const [filter, setFilter] = useState("全部");
   const [notice, setNotice] = useState("");
   const [drag, setDrag] = useState(false);
-  const [modal, setModal] = useState<"help" | "clear" | Row | null>(null);
+  const [modal, setModal] = useState<"install" | "help" | "clear" | Row | null>(
+    null,
+  );
   const [session, setSession] = useState<Session>({
     user: null,
     free: true,
@@ -411,6 +413,18 @@ export default function Home() {
             EasyInvoice
           </div>
           <div className="navlinks">
+            <a
+              className="pluginDownload"
+              href="/downloads/easyinvoice-1.1.0.zip"
+              download
+              onClick={() => setModal("install")}
+            >
+              <Download />
+              下载插件
+            </a>
+            <button className="howto" onClick={() => setModal("install")}>
+              安装教程
+            </button>
             <button onClick={() => setModal("help")}>
               <CircleHelp />
               使用指南
@@ -685,9 +699,68 @@ export default function Home() {
             : "游客识别仅在当前浏览器进行，刷新前请导出结果。"}
         </footer>
       </main>
+      {modal === "install" && (
+        <Modal title="安装 EasyInvoice 插件" close={() => setModal(null)}>
+          <div className="install">
+            <div className="pluginHead">
+              <div>
+                <strong>EasyInvoice 1.1.0</strong>
+                <p>桌面浏览器 · ZIP 压缩包</p>
+              </div>
+              <a
+                className="btn primary"
+                href="/downloads/easyinvoice-1.1.0.zip"
+                download
+              >
+                <Download />
+                下载插件
+              </a>
+            </div>
+            <ol>
+              <li>
+                <b>解压下载的 ZIP</b>
+                <p>
+                  将文件夹保留在固定位置，打开后应能看到{" "}
+                  <code>manifest.json</code>。
+                </p>
+              </li>
+              <li>
+                <b>打开扩展管理页</b>
+                <p>
+                  在 Chrome 地址栏输入 <code>chrome://extensions/</code>{" "}
+                  并回车，打开右上角的「开发者模式」。
+                </p>
+              </li>
+              <li>
+                <b>加载插件</b>
+                <p>
+                  点击「加载已解压的扩展程序」，选择包含{" "}
+                  <code>manifest.json</code> 的文件夹。建议在扩展菜单里固定
+                  EasyInvoice。
+                </p>
+              </li>
+              <li>
+                <b>使用网站账号登录</b>
+                <p>
+                  点击插件图标，打开工作台。输入本站用户名和密码即可，无需再装
+                  Java。导入文件后核对字段，点击「创建批次」再开始处理。
+                </p>
+              </li>
+            </ol>
+            <p>
+              官网查验时请本人完成验证码和提交。更新插件时请覆盖原文件夹并在扩展管理页点击「重新加载」。
+            </p>
+          </div>
+        </Modal>
+      )}
       {modal === "help" && (
         <Modal title="使用指南" close={close}>
           <div className="guide">
+            <button className="btn link" onClick={() => setModal("install")}>
+              查看插件安装教程 <ChevronRight />
+            </button>
+            <br />
+            <br />
             <b>1　导入发票</b>
             <p>
               每批最多 100 份。每个文件对应一张发票，PDF
