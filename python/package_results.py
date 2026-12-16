@@ -1,9 +1,10 @@
 import os
+import sys
 import json
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, ".data")
+DATA = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, ".data")
 SRC = os.path.join(DATA, "results")
 
 

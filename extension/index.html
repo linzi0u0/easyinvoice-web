@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>EasyInvoice · 批量查验</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <nav>
+        <strong>EasyInvoice</strong>
+        <div>
+          <span id="who">本地服务</span
+          ><button hidden class="plain" id="logout">退出登录</button>
+        </div>
+      </nav>
+    </header>
+    <main>
+      <section id="auth">
+        <small>EASYINVOICE / 工作台</small>
+        <h1>登录发票工作台</h1>
+        <p>使用本机 Java 服务账号，独立于网站账号。</p>
+        <form id="login">
+          <label
+            >邮箱<input
+              id="email"
+              type="email"
+              required
+              autocomplete="username"
+              placeholder="name@example.com"
+          /></label>
+          <label
+            >密码<input
+              id="password"
+              type="password"
+              required
+              minlength="10"
+              maxlength="72"
+              autocomplete="current-password"
+              placeholder="至少 10 位"
+          /></label>
+          <div>
+            <button>登录</button
+            ><button class="plain" id="register" type="submit">
+              注册并登录
+            </button>
+          </div>
+        </form>
+      </section>
+      <p id="message" role="status" hidden></p>
+      <div id="desk" hidden>
+        <div class="bar">
+          <div>
+            <h1>发票批量查验</h1>
+            <p id="quota"></p>
+          </div>
+          <button class="plain" id="buy">模拟订单 · ¥1 / 10 次</button>
+        </div>
+        <div class="columns">
+          <section>
+            <h2>导入发票</h2>
+            <p>
+              每行一张，依次填写代码、号码、日期、金额，用逗号或制表符分隔。数电票可省略代码。
+            </p>
+            <textarea
+              id="items"
+              rows="6"
+              placeholder="00123456789012345678,20261201,98.00"
+              aria-label="发票明细"
+            ></textarea>
+            <div class="bar">
+              <label class="picker"
+                >选择 PDF 或图片<input
+                  id="files"
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.pdf"
+                  multiple
+                  hidden /></label
+              ><button id="create">创建批次</button>
+            </div>
+            <p>识别结果将填入上方，核对后创建批次。每批最多 100 张。</p>
+          </section>
+          <section>
+            <div class="bar">
+              <h2>当前任务</h2>
+              <span class="tag" id="state">待开始</span>
+            </div>
+            <p id="ticket">按创建顺序领取，停止后可以继续。</p>
+            <div class="actions">
+              <button id="start">开始处理</button
+              ><button class="plain" id="stop" disabled>停止</button>
+            </div>
+            <p id="instruction">
+              扩展辅助填写官网表单，请自行核对、输入验证码并提交。回传结果前请确认票号和结论。
+            </p>
+            <form hidden id="report">
+              <label
+                >记录结论<input
+                  id="outcome"
+                  maxlength="120"
+                  required
+                  placeholder="按查验结果填写"
+              /></label>
+              <label
+                >补充说明<input id="detail" maxlength="4000" placeholder="选填"
+              /></label>
+              <div class="actions">
+                <button>保存并继续</button
+                ><button type="button" class="plain" id="failed">
+                  标记失败
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+        <section class="list">
+          <div class="bar">
+            <h2>处理列表</h2>
+            <button class="plain" id="refresh">刷新</button>
+          </div>
+          <div id="batches"></div>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="workspace.js"></script>
+  </body>
+</html>

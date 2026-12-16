@@ -1,8 +1,54 @@
 # EasyInvoice 发票工作台
 
+## 扩展和 Java 后端
+
+`extension/` 是独立的 Manifest V3 扩展。它使用 Spring Boot、Spring Data JPA、H2 和 Bearer JWT。扩展不依赖 Next.js 路由、桌面代理或 Node 服务。已有网站仍使用原有账号和文件库，两个系统不共享账号、订单或数据。
+
+### 本地运行
+
+在仓库根目录执行以下命令。需要 JDK 21、Python 3 和 Maven 3.9。没有全局 Maven 时，可用随仓库提供的 Wrapper。首次构建需要下载依赖。
+
+```powershell
+python -m pip install -r python/requirements-invoice.txt
+.\mvnw.cmd -q -DskipTests package
+.\mvnw.cmd test
+java -jar target/easyinvoice-1.0.0.jar
+```
+
+Java 默认仅监听 `127.0.0.1:45101`。启动前请关闭占用同一端口的旧 `npm run api` 实例。默认数据库在 `.data/java/`。可通过 `PYTHON_BIN` 指定 Python 可执行文件，通过 `DB_URL` 指定 H2 URL。未提供 `JWT_SECRET` 时，服务每次启动生成新密钥，重启后需要重新登录。持久密钥应使用至少 32 个随机字节的 Base64 编码，通过环境变量注入。令牌有效期为 8 小时。
+
+1. 进入 `chrome://extensions`，启用开发者模式，选择“加载未打包的扩展程序”，选中仓库下的 `extension` 目录。
+2. 打开扩展弹窗，进入工作台。邮箱注册需至少 10 位密码，最多 72 字节。扩展的会话令牌仅保存在浏览器会话中。
+3. 每行输入一张发票。可以粘贴制表符或逗号分隔的代码、号码、YYYYMMDD 日期、金额。20 位数电票允许省略代码。也可以导入 PDF、PNG、JPEG，单文件不超过 20 MB。PDF 只识别第一页。核对字段后创建批次，每批最多 100 张。
+4. 点击“开始处理”。助手只填写能识别的空白票面字段。请核对票面、手动完成验证码并提交。见到明确结论后，点击“回传本票结果”，在工作台确认后保存并继续。若不能匹配当前票号和明确结论，请人工核对并录入。保存的是用户上报记录，不是服务端独立认证的凭证。
+5. 停止时保留当前任务，继续时优先恢复。遇到访问频繁会记录事件，至少暂停五分钟，待平台允许后手动继续。扩展不自动识别验证码、不切换代理、不清理 Cookie。
+6. 从处理列表下载 ZIP，其中包含本批的 `results.json` 和通过 API 上传的可选 PNG。每份截图最多 2 MB，每批合计最多 32 MB。
+
+[本地工作台预览](http://127.0.0.1:45101/extension/index.html) 可测试导入和任务流程，不会打开官网。另开 PowerShell 7 执行 `./scripts/smoke-java.ps1`，使用 curl 创建测试账户和批次并核对 ZIP。建议验收时启动前设置 `$env:DB_URL='jdbc:h2:mem:localqa'`，避免把测试数据留在常用数据库。执行 `node --test tests/extension.mjs` 可检查清单、填表与结果识别逻辑。
+
+### Java API
+
+除注册和登录外均要求 `Authorization: Bearer <token>`。API 只面向本地使用。
+
+| 方法和路径 | 约定 |
+| --- | --- |
+| POST /api/auth/register、/api/auth/login | 传 email 和 password，分别返回 userId、token |
+| GET /api/me | 返回 email、plan、quota、used。免费模式 quota 为 -1 |
+| POST /api/billing/order | 传 plan，模拟下单返回 orderId 和空 payUrl，不发起真实付款 |
+| POST /api/billing/callback | 仅测试用。需设置 BILLING_MOCK_SECRET，使用本人 JWT 及 X-Mock-Secret，传 orderId。每笔仅增加一次 10 次模拟额度 |
+| POST /api/recognize | multipart 字段 file，返回 text 和 fields |
+| POST /api/batches | items 数组，字段 invoiceCode、invoiceNumber、date、amount，允许指定批次 name |
+| GET /api/batches、/api/batches/{id} | 最近 100 批的摘要或本批任务 |
+| GET /api/tasks/next、/api/tasks/{id} | 按顺序领取或查询。队列为空返回 204，同一用户只保留一个 running |
+| POST /api/tasks/{id}/result | outcome 必填，可传 detail、failed、screenshotBase64。相同结果重放不重复计次，冲突返回 409 |
+| POST /api/events/rate-limit、GET /api/proxy/state | 传 phase 记录暂停事件或读取暂停状态。switchProxy 固定为 false |
+| GET /api/package/{batchId} | 仅本人可下载，每次使用独立临时目录 |
+
+## 保留的网站与 Node 服务
+
 浏览器使用 PDF.js、jsQR 和 Tesseract.js 读取票面。每批最多 100 份，单个文件不超过 20 MB。每个 PDF 仅读取第一页。金额汇总含所有已填金额，重复票号也计入。
 
-## 运行和发布
+### 运行和发布
 
 使用 Node.js 24。完整的本地测试环境使用构建产物和同源 API。
 
