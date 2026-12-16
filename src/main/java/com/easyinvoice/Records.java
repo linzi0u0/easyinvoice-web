@@ -82,6 +82,22 @@ interface Batches extends JpaRepository<Batch, UUID> {
 }
 
 interface Tasks extends JpaRepository<Task, UUID> {
+    interface Counts {
+        UUID getBatchId();
+        long getTotal();
+        long getRecorded();
+        long getFailed();
+        long getRunning();
+    }
+    @Query("""
+        select t.batchId as batchId, count(t) as total,
+        sum(case when t.status='done' then 1 else 0 end) as recorded,
+        sum(case when t.status='failed' then 1 else 0 end) as failed,
+        sum(case when t.status='running' then 1 else 0 end) as running
+        from Task t where t.owner=:owner and t.batchId in :ids group by t.batchId
+        """)
+    List<Counts> counts(@Param("owner") UUID owner, @Param("ids") List<UUID> ids);
+    Optional<Task> findFirstByOwnerAndBatchIdAndStatusOrderBySequenceNo(UUID owner, UUID batchId, String status);
     Optional<Task> findByIdAndOwner(UUID id, UUID owner);
     List<Task> findByBatchIdOrderBySequenceNo(UUID batchId);
     Optional<Task> findFirstByOwnerAndStatusOrderByCreatedAtAscSequenceNoAsc(UUID owner, String status);

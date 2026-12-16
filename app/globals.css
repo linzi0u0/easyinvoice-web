@@ -1037,3 +1037,102 @@ form [role="alert"] {
     display: none;
   }
 }
+.pluginQueue {
+  padding: 22px 24px;
+  color: var(--text);
+  font-size: 14px;
+}
+.pluginQueue h3 {
+  margin: 0;
+  font-size: 16px;
+  color: #142943;
+}
+.pluginQueue p {
+  line-height: 1.75;
+  margin: 8px 0 0;
+  color: #52647d;
+}
+.queueIntro,
+.queueHead,
+.queueLinks,
+.queueHead button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.queueIntro,
+.queueHead {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.queueIntro {
+  padding: 18px;
+  border-radius: 12px;
+  background: #eff5ff;
+  margin-bottom: 22px;
+}
+.queueIntro > div {
+  flex: 1;
+  min-width: min(100%, 290px);
+}
+.pluginQueue article {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.queueHead button {
+  gap: 5px;
+  color: #2056bf;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 4px 0;
+}
+.queueHead svg {
+  width: 15px;
+  height: 15px;
+}
+.queueHead span,
+.queueHead small {
+  font-size: 13px;
+  color: #52647d;
+}
+.pluginQueue progress {
+  display: block;
+  width: 100%;
+  margin: 12px 0 9px;
+  height: 8px;
+  accent-color: #2464e8;
+}
+.queueItems {
+  margin-top: 10px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: #f6f9ff;
+}
+.queueItems > div {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  padding: 9px 0;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pluginQueue [role="alert"] {
+  color: #b5352c;
+}
+.pluginQueue [role="status"] {
+  color: #1356c4;
+  margin-bottom: 14px;
+}
+@media (max-width: 600px) {
+  .pluginQueue {
+    padding: 16px;
+  }
+  .queueIntro .btn {
+    width: 100%;
+  }
+  .queueItems > div {
+    gap: 4px 12px;
+  }
+}

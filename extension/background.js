@@ -44,6 +44,7 @@ async function route(msg, sender) {
   return { ok: true };
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (["screenshot", "paused", "review"].includes(msg.type)) return;
   route(msg, sender).then(
     (v) => reply(v ?? null),
     () => reply(null),

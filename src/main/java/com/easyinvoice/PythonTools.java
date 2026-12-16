@@ -82,14 +82,17 @@ class PythonTools {
         });
     }
 
-    byte[] pack(QueueService.Bundle bundle) {
+    byte[] pack(QueueService.Bundle bundle) { return export(bundle,false); }
+    byte[] excel(QueueService.Bundle bundle) { return export(bundle,true); }
+
+    private byte[] export(QueueService.Bundle bundle,boolean excel) {
         return isolated(dir -> {
             var files=Files.createDirectory(dir.resolve("results"));
             json.writeValue(files.resolve("results.json").toFile(),bundle.tasks());
             for(var entry:bundle.images().entrySet())
                 Files.write(files.resolve(entry.getKey()+".png"),entry.getValue());
             run(dir,"package_results.py",dir);
-            return Files.readAllBytes(dir.resolve("results.zip"));
+            return Files.readAllBytes(dir.resolve(excel?"results/results.xlsx":"results.zip"));
         });
     }
 }

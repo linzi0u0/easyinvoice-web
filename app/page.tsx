@@ -31,6 +31,7 @@ import {
   type Row,
 } from "./batch";
 import { Tray, UploadArt, Wave } from "./art";
+import { PluginBatches } from "./PluginBatches";
 import { read, stopOCR } from "./read";
 
 const filters = ["全部", "待补全", "待查验", "已记录"];
@@ -415,7 +416,7 @@ export default function Home() {
           <div className="navlinks">
             <a
               className="pluginDownload"
-              href="/downloads/easyinvoice-1.1.0.zip"
+              href="/downloads/easyinvoice-1.2.0.zip"
               download
               onClick={() => setModal("install")}
             >
@@ -467,7 +468,7 @@ export default function Home() {
               <ShieldCheck />
               批量查验
               <span>
-                {!session.ready ? "待开通" : session.free ? "免费" : "按次"}
+                {!session.ready ? "插件辅助" : session.free ? "免费" : "按次"}
               </span>
             </button>
           </div>
@@ -704,12 +705,12 @@ export default function Home() {
           <div className="install">
             <div className="pluginHead">
               <div>
-                <strong>EasyInvoice 1.1.0</strong>
+                <strong>EasyInvoice 1.2.0</strong>
                 <p>桌面浏览器 · ZIP 压缩包</p>
               </div>
               <a
                 className="btn primary"
-                href="/downloads/easyinvoice-1.1.0.zip"
+                href="/downloads/easyinvoice-1.2.0.zip"
                 download
               >
                 <Download />
@@ -748,7 +749,7 @@ export default function Home() {
               </li>
             </ol>
             <p>
-              官网查验时请本人完成验证码和提交。更新插件时请覆盖原文件夹并在扩展管理页点击「重新加载」。
+              官网查验时请本人完成验证码和提交。如需截图，在查验结果页点击插件图标，选择「截取当前查验结果」，回工作台核对后保存。更新插件时请覆盖原文件夹并在扩展管理页点击「重新加载」。
             </p>
           </div>
         </Modal>
@@ -772,8 +773,9 @@ export default function Home() {
             </p>
             <b>3　查验并导出</b>
             <p>
-              登录后可在工作台查看批量查验的开通状态。手动记录会单独标注来源。导出包包含全部明细的
-              CSV 和 JSON，不含原件。
+              登录后可创建插件批次，查看进度并下载 Excel 和
+              ZIP。手动记录会单独标注来源。导出包包含全部明细的 CSV 和
+              JSON，不含原件。
             </p>
             <p>
               <LockKeyhole /> 关闭页面会清空工作台。个人空间的文件需单独删除。
@@ -859,25 +861,20 @@ export default function Home() {
           </div>
         </Modal>
       )}
-      {panel === "verify" && (
-        <Modal title="批量查验" close={() => setPanel(null)}>
-          <div className="guide">
-            <b>
-              待查验 {eligible.length} 份 ·{" "}
-              {session.free
-                ? "当前免费"
-                : "剩余 " + session.user?.credits + " 次"}
-            </b>
-            {session.ready && (
+      {panel === "verify" && uid && (
+        <Modal title="批量查验" close={() => setPanel(null)} wide>
+          <PluginBatches uid={uid} rows={eligible} />
+          {session.ready && (
+            <div className="guide">
+              <b>
+                腾讯云接口核验 ·{" "}
+                {session.free
+                  ? "当前免费"
+                  : "剩余 " + session.user?.credits + " 次"}
+              </b>
               <p>
-                请核对票号、代码、日期、金额和校验码。确认后，仅将待查验发票的这些字段提交给腾讯云核验。
+                核对后，将待查验发票的票号、代码、日期、金额和校验码提交给腾讯云核验。
               </p>
-            )}
-            {!session.ready ? (
-              <p role="status">
-                站内核验服务暂未开通。本批未提交、未扣次，仍可校对和导出。
-              </p>
-            ) : (
               <button
                 className="btn primary"
                 disabled={!eligible.length}
@@ -885,8 +882,8 @@ export default function Home() {
               >
                 确认查验 {eligible.length} 份
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </Modal>
       )}
     </>

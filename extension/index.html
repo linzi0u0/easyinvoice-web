@@ -69,6 +69,12 @@
             <p>
               每行一张，依次填写代码、号码、日期、金额，用逗号或制表符分隔。数电票可省略代码。
             </p>
+            <label
+              >批次名称<input
+                id="batchName"
+                maxlength="80"
+                placeholder="可选，默认使用创建时间"
+            /></label>
             <textarea
               id="items"
               rows="6"
@@ -95,10 +101,10 @@
               <h2>当前任务</h2>
               <span class="tag" id="state">待开始</span>
             </div>
-            <p id="ticket">按创建顺序领取，停止后可以继续。</p>
+            <p id="ticket">可从处理列表选择批次，暂停后可继续。</p>
             <div class="actions">
               <button id="start">开始处理</button
-              ><button class="plain" id="stop" disabled>停止</button>
+              ><button class="plain" id="stop" disabled>暂停</button>
             </div>
             <p id="instruction">
               扩展辅助填写官网表单，请自行核对、输入验证码并提交。回传结果前请确认票号和结论。
@@ -114,6 +120,19 @@
               <label
                 >补充说明<input id="detail" maxlength="4000" placeholder="选填"
               /></label>
+              <label class="picker"
+                >附加查验截图（PNG，最多 2 MB）
+                <input id="imageFile" type="file" accept="image/png" />
+              </label>
+              <p>
+                在查验页点击插件图标可以截图。请确认画面不含无关隐私，保存时随结果上传。
+              </p>
+              <div id="evidence" hidden>
+                <img id="preview" alt="本票截图预览" />
+                <button type="button" class="link" id="removeImage">
+                  移除截图
+                </button>
+              </div>
               <div class="actions">
                 <button>保存并继续</button
                 ><button type="button" class="plain" id="failed">
@@ -123,6 +142,40 @@
             </form>
           </section>
         </div>
+        <dialog id="editor">
+          <form id="correction">
+            <h2>校对排队中的发票</h2>
+            <label
+              >发票代码<input
+                id="editCode"
+                inputmode="numeric"
+                maxlength="12"
+                placeholder="数电票可留空"
+            /></label>
+            <label
+              >发票号码<input
+                id="editNumber"
+                inputmode="numeric"
+                required
+                maxlength="20"
+            /></label>
+            <label
+              >开票日期<input
+                id="editDate"
+                required
+                pattern="[0-9]{8}"
+                placeholder="YYYYMMDD"
+            /></label>
+            <label
+              >查验金额<input id="editAmount" required inputmode="decimal"
+            /></label>
+            <div class="actions">
+              <button>保存校对</button
+              ><button type="button" class="plain" id="cancelEdit">取消</button>
+            </div>
+            <p id="editError" role="alert"></p>
+          </form>
+        </dialog>
         <section class="list">
           <div class="bar">
             <h2>处理列表</h2>

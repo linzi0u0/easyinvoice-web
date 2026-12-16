@@ -115,9 +115,12 @@ click("create", async () => {
   });
   await api("batches", {
     items,
-    name: "发票批次 · " + new Date().toLocaleString("zh-CN"),
+    name:
+      $("batchName").value.trim() ||
+      "发票批次 · " + new Date().toLocaleString("zh-CN"),
   });
   $("items").value = "";
+  $("batchName").value = "";
   await list();
   notice("已添加 " + items.length + " 张发票。");
 });
@@ -127,36 +130,104 @@ const names = {
   done: "已记录",
   failed: "失败",
 };
+function action(label, handler, cls = "plain") {
+  const button = element("button", label, cls);
+  button.onclick = () => run(handler);
+  return button;
+}
+async function download(id, format) {
+  const blob = await api(
+    (format === "xlsx" ? "excel/" : "package/") + id,
+    undefined,
+    true,
+  );
+  const a = element("a", "");
+  a.href = URL.createObjectURL(blob);
+  a.download = "batch-" + id + "." + format;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+let editing = null;
+function edit(t) {
+  editing = t;
+  $("editCode").value = t.invoiceCode;
+  $("editNumber").value = t.invoiceNumber;
+  $("editDate").value = t.date;
+  $("editAmount").value = t.amount;
+  $("editError").textContent = "";
+  $("editor").showModal();
+}
+$("cancelEdit").onclick = () => $("editor").close();
+$("correction").onsubmit = (e) => {
+  e.preventDefault();
+  run(async () => {
+    try {
+      await api("tasks/" + editing.id + "/correct", {
+        invoiceCode: $("editCode").value.trim(),
+        invoiceNumber: $("editNumber").value.trim(),
+        date: $("editDate").value.trim(),
+        amount: $("editAmount").value.trim(),
+      });
+    } catch (error) {
+      $("editError").textContent = error.message;
+      return;
+    }
+    $("editor").close();
+    await list();
+    notice("票面字段已更新。");
+  });
+};
 async function list() {
   const rows = await api("batches"),
     target = $("batches");
   target.replaceChildren();
   if (!rows.length) target.append(element("p", "还没有批次，请导入发票。"));
+  if (!current) {
+    const active = rows.find((b) => b.running);
+    $("start").textContent = active ? "继续未完成任务" : "开始处理";
+    $("ticket").textContent = active
+      ? "未完成批次 · " + active.name
+      : "从处理列表选择批次，或按创建顺序开始。";
+  }
   for (const b of rows) {
     const row = element("div", "", "batch"),
       detail = element("div", "");
-    const view = element("button", "查看明细", "link"),
-      zip = element("button", "下载 ZIP", "plain");
+    const processed = b.done + b.failed;
     row.append(
       element("b", b.name),
       element(
         "span",
-        b.done + " / " + b.total + " 已完成 · " + b.failed + " 失败",
+        b.done +
+          " 已记录 · " +
+          b.failed +
+          " 失败 · " +
+          (b.total - processed) +
+          " 剩余",
       ),
-      view,
-      zip,
     );
-    view.onclick = () =>
-      run(async () => {
+    if (processed < b.total) {
+      const start = action(
+        b.running || processed ? "继续此批" : "开始此批",
+        () => next(b.id),
+        "",
+      );
+      start.disabled = !!current;
+      row.append(start);
+    }
+    const view = action(
+      "查看明细",
+      async () => {
         if (detail.childElementCount) {
           detail.replaceChildren();
+          view.textContent = "查看明细";
           return;
         }
         const { tasks } = await api("batches/" + b.id);
-        for (const t of tasks)
-          detail.append(
+        for (const t of tasks) {
+          const item = element("div", "", "item");
+          item.append(
             element(
-              "div",
+              "span",
               [
                 t.invoiceNumber,
                 t.date,
@@ -164,27 +235,64 @@ async function list() {
                 names[t.status],
                 t.outcome,
                 t.detail,
+                t.hasScreenshot ? "附截图" : "",
               ]
                 .filter(Boolean)
                 .join("　"),
-              "item",
             ),
           );
-      });
-    zip.onclick = () =>
-      run(async () => {
-        const blob = await api("package/" + b.id, undefined, true);
-        const a = element("a", "");
-        a.href = URL.createObjectURL(blob);
-        a.download = "batch-" + b.id + ".zip";
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-      });
-    target.append(row, detail);
+          if (t.status === "pending")
+            item.append(action("校对", () => edit(t), "link"));
+          detail.append(item);
+        }
+        view.textContent = "收起明细";
+      },
+      "link",
+    );
+    row.append(
+      view,
+      action("Excel", () => download(b.id, "xlsx")),
+      action("下载 ZIP", () => download(b.id, "zip")),
+    );
+    const bar = element("progress", "");
+    bar.max = b.total;
+    bar.value = processed;
+    bar.setAttribute(
+      "aria-label",
+      b.name + " 已处理 " + processed + " / " + b.total,
+    );
+    target.append(row, bar, detail);
   }
 }
+let screenshot = "";
+function attach(png) {
+  screenshot = png;
+  if (png) $("preview").src = png;
+  else $("preview").removeAttribute("src");
+  $("evidence").hidden = !png;
+  $("imageFile").value = "";
+}
+$("removeImage").onclick = () => attach("");
+$("imageFile").onchange = () =>
+  run(async () => {
+    const file = $("imageFile").files[0];
+    if (!file) return;
+    if (file.type !== "image/png" || file.size > 2 * 1024 * 1024) {
+      attach("");
+      throw Error("请选择 2 MB 以内的 PNG 图片");
+    }
+    const id = current?.id;
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(Error("无法读取图片"));
+      reader.readAsDataURL(file);
+    });
+    if (id && current?.id === id) attach(data);
+  });
 function reset(state) {
   current = null;
+  attach("");
   $("state").textContent = state;
   $("ticket").textContent = "按创建顺序领取，停止后可以继续。";
   $("report").reset();
@@ -192,11 +300,13 @@ function reset(state) {
   $("stop").disabled = true;
   $("start").disabled = false;
 }
-async function next() {
+async function next(batchId) {
+  if (current) return;
   reset("待开始");
-  const t = await api("tasks/next");
+  const t = await api("tasks/next" + (batchId ? "?batchId=" + batchId : ""));
   if (!t) {
-    reset("队列为空");
+    reset(batchId ? "本批已处理完" : "队列为空");
+    await list();
     return;
   }
   current = t;
@@ -218,17 +328,22 @@ async function next() {
     if (!result?.ok) notice("请重新打开工作台或手动录入结果。");
   } else notice("本地预览仅测试任务流程，不访问外部平台。");
 }
-click("start", next);
+click("start", () => next());
 click("refresh", load);
 click("stop", async () => {
+  if (!current) return;
+  await api("tasks/" + current.id + "/release", {});
   if (extension) await chrome.runtime.sendMessage({ type: "stop" });
   reset("已暂停");
+  await list();
 });
 async function report(failed) {
   if (!current) return;
   const outcome = $("outcome").value.trim() || (failed ? "未完成" : "");
   if (!outcome) throw Error("请先确认查验结果");
+  const batchId = current.batchId;
   await api("tasks/" + current.id + "/result", {
+    screenshotBase64: screenshot || undefined,
     outcome,
     failed,
     detail: $("detail").value,
@@ -236,7 +351,7 @@ async function report(failed) {
   reset("已记录");
   if (extension) await chrome.runtime.sendMessage({ type: "stop" });
   await load();
-  await next();
+  await next(batchId);
 }
 $("report").onsubmit = (e) => {
   e.preventDefault();
@@ -244,20 +359,39 @@ $("report").onsubmit = (e) => {
 };
 click("failed", () => report(true));
 if (extension)
-  chrome.runtime.onMessage.addListener((msg) => {
+  chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (!current || msg.id !== current.id) return;
+    if (
+      msg.type === "screenshot" &&
+      sender.url === chrome.runtime.getURL("popup.html")
+    ) {
+      if (
+        working ||
+        !msg.png?.startsWith("data:image/png;base64,") ||
+        msg.png.length > 2796226
+      )
+        return;
+      attach(msg.png);
+      notice("已添加当前查验页截图，请预览并确认。");
+      reply({ ok: true });
+      return;
+    }
     if (msg.type === "paused") {
       reset("已限流");
       notice("官网提示访问频繁，队列已暂停，请稍后手动继续。");
     }
-    if (msg.type === "review") {
+    if (
+      msg.type === "review" &&
+      sender.id === chrome.runtime.id &&
+      !sender.tab
+    ) {
       $("outcome").value = msg.outcome;
       notice("请核对官网结论，确认后保存并继续。");
     }
   });
 if (!extension) {
   $("auth").querySelector("p").textContent =
-    "本地调试模式，使用本机服务注册的邮箱登录。";
-  $("email").placeholder = "本地账号邮箱";
+    "单独启动 Java 时使用本地邮箱，联调时使用本地测试网站账号。";
+  $("email").placeholder = "邮箱或本地用户名";
 }
 if (await session()) await run(load);

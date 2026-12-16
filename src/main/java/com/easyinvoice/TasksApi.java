@@ -34,14 +34,24 @@ class TasksApi {
     }
 
     @GetMapping("/tasks/next")
-    ResponseEntity<QueueService.View> next(Authentication auth) {
-        var task=queue.next(uid(auth));
+    ResponseEntity<QueueService.View> next(Authentication auth,@RequestParam(required=false) UUID batchId) {
+        var task=queue.next(uid(auth),batchId);
         return task==null?ResponseEntity.noContent().build():ResponseEntity.ok(task);
     }
 
     @GetMapping("/tasks/{id}")
     QueueService.View task(Authentication auth,@PathVariable UUID id) {
         return queue.get(uid(auth),id);
+    }
+
+    @PostMapping("/tasks/{id}/release")
+    QueueService.View release(Authentication auth,@PathVariable UUID id) {
+        return queue.release(uid(auth),id);
+    }
+
+    @PostMapping("/tasks/{id}/correct")
+    QueueService.View correct(Authentication auth,@PathVariable UUID id,@RequestBody @Valid QueueService.Invoice body) {
+        return queue.correct(uid(auth),id,body);
     }
 
     @PostMapping("/tasks/{id}/result")
@@ -64,7 +74,20 @@ class TasksApi {
 
     @GetMapping("/package/{batchId}")
     ResponseEntity<byte[]> download(Authentication auth,@PathVariable UUID batchId) {
-        var data=tools.pack(queue.bundle(uid(auth),batchId,true));
+        return export(uid(auth),batchId,false);
+    }
+
+    @GetMapping("/excel/{batchId}")
+    ResponseEntity<byte[]> excel(Authentication auth,@PathVariable UUID batchId) {
+        return export(uid(auth),batchId,true);
+    }
+
+    ResponseEntity<byte[]> export(UUID owner,UUID batchId,boolean excel) {
+        if(excel) return ResponseEntity.ok()
+            .header("Content-Disposition","attachment; filename=batch-"+batchId+".xlsx")
+            .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+            .body(tools.excel(queue.bundle(owner,batchId,false)));
+        var data=tools.pack(queue.bundle(owner,batchId,true));
         return ResponseEntity.ok().header("Content-Disposition","attachment; filename=batch-"+batchId+".zip")
             .contentType(MediaType.parseMediaType("application/zip")).body(data);
     }

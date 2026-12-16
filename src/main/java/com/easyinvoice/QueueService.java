@@ -34,11 +34,22 @@ class QueueService {
     record Report(@NotBlank @Size(max=120) String outcome, @Size(max=4000) String detail,
                   @Size(max=2800000) String screenshotBase64, Boolean failed) {}
     record View(UUID id, UUID batchId, String invoiceCode, String invoiceNumber, String date,
-                String amount, String status, int attempts, String outcome, String detail) {}
+                String amount, String status, int attempts, String outcome, String detail, boolean hasScreenshot) {}
     record Bundle(List<View> tasks, Map<UUID,byte[]> images) {}
-    record Summary(UUID id,String name,Instant createdAt,int total,long done,long failed) {}
+    record Summary(UUID id,String name,Instant createdAt,long total,long done,long failed,long running) {}
 
     private static ResponseStatusException missing() { return new ResponseStatusException(NOT_FOUND); }
+
+    private void fill(Task t, Invoice item) {
+        if(item.invoiceNumber().length()==8 && (item.invoiceCode()==null || item.invoiceCode().isBlank()))
+            throw new ResponseStatusException(BAD_REQUEST,"8 位号码需同时提供发票代码");
+        try { LocalDate.parse(item.date(),java.time.format.DateTimeFormatter.BASIC_ISO_DATE); }
+        catch(DateTimeException e) { throw new ResponseStatusException(BAD_REQUEST,"开票日期无效"); }
+        t.invoiceNumber=item.invoiceNumber();
+        t.invoiceCode=Objects.requireNonNullElse(item.invoiceCode(),"");
+        t.invoiceDate=item.date();
+        t.amount=item.amount();
+    }
 
     UUID create(UUID owner, Create input) {
         var b=new Batch();
@@ -47,35 +58,32 @@ class QueueService {
         batches.save(b);
         int i=0;
         for(var item:input.items()) {
-            if(item.invoiceNumber().length()==8 && (item.invoiceCode()==null || item.invoiceCode().isBlank()))
-                throw new ResponseStatusException(BAD_REQUEST,"8 位号码需同时提供发票代码");
-            try { LocalDate.parse(item.date(),java.time.format.DateTimeFormatter.BASIC_ISO_DATE); }
-            catch(DateTimeException e) { throw new ResponseStatusException(BAD_REQUEST,"开票日期无效"); }
             var t=new Task();
             t.owner=owner;
             t.batchId=b.id;
             t.sequenceNo=i++;
-            t.invoiceNumber=item.invoiceNumber();
-            t.invoiceCode=Objects.requireNonNullElse(item.invoiceCode(),"");
-            t.invoiceDate=item.date();
-            t.amount=item.amount();
+            fill(t,item);
             tasks.save(t);
         }
         return b.id;
     }
 
+    @Transactional(readOnly=true)
     List<Summary> list(UUID owner) {
-        return batches.findTop100ByOwnerOrderByCreatedAtDesc(owner).stream().map(b -> {
-            var rows=tasks.findByBatchIdOrderBySequenceNo(b.id);
-            return new Summary(b.id,b.name,b.createdAt,rows.size(),
-                rows.stream().filter(t -> t.status.equals("done")).count(),
-                rows.stream().filter(t -> t.status.equals("failed")).count());
+        var recent=batches.findTop100ByOwnerOrderByCreatedAtDesc(owner);
+        if(recent.isEmpty()) return List.of();
+        var counts=new HashMap<UUID,Tasks.Counts>();
+        for(var c:tasks.counts(owner,recent.stream().map(b->b.id).toList()))
+            counts.put(c.getBatchId(),c);
+        return recent.stream().map(b -> {
+            var c=counts.get(b.id);
+            return new Summary(b.id,b.name,b.createdAt,c.getTotal(),c.getRecorded(),c.getFailed(),c.getRunning());
         }).toList();
     }
 
     private View view(Task t, Receipt result) {
         return new View(t.id,t.batchId,t.invoiceCode,t.invoiceNumber,t.invoiceDate,t.amount,
-            t.status,t.attempts,result==null?null:result.outcome,result==null?null:result.detail);
+            t.status,t.attempts,result==null?null:result.outcome,result==null?null:result.detail,result!=null && result.imageSize>0);
     }
 
     private Task own(UUID owner,UUID id) {
@@ -103,19 +111,47 @@ class QueueService {
         return new Bundle(rows,images);
     }
 
-    View next(UUID owner) {
+    View next(UUID owner) { return next(owner,null); }
+
+    View next(UUID owner,UUID batchId) {
+        if(batchId!=null) batches.findByIdAndOwner(batchId,owner).orElseThrow(QueueService::missing);
         var user=users.locked(owner).orElseThrow(QueueService::missing);
         if(user.pauseUntil!=null && user.pauseUntil.isAfter(Instant.now()))
             throw new ResponseStatusException(TOO_MANY_REQUESTS,"已暂停，请稍后手动继续");
         var current=tasks.findFirstByOwnerAndStatusOrderByCreatedAtAscSequenceNoAsc(owner,"running");
-        if(current.isPresent()) return view(current.get(),null);
-        var t=tasks.findFirstByOwnerAndStatusOrderByCreatedAtAscSequenceNoAsc(owner,"pending").orElse(null);
+        if(current.isPresent()) {
+            if(batchId!=null && !current.get().batchId.equals(batchId))
+                throw new ResponseStatusException(CONFLICT,"另一个批次正在处理，请先继续或暂停该批次");
+            return view(current.get(),null);
+        }
+        var t=(batchId==null ? tasks.findFirstByOwnerAndStatusOrderByCreatedAtAscSequenceNoAsc(owner,"pending")
+            : tasks.findFirstByOwnerAndBatchIdAndStatusOrderBySequenceNo(owner,batchId,"pending")).orElse(null);
         if(t==null) return null;
         if(user.quota>=0 && user.used>=user.quota)
             throw new ResponseStatusException(PAYMENT_REQUIRED,"次数不足");
         t.status="running";
         t.updatedAt=Instant.now();
         t.attempts++;
+        return view(t,null);
+    }
+
+    View release(UUID owner, UUID taskId) {
+        users.locked(owner).orElseThrow(QueueService::missing);
+        var task=own(owner,taskId);
+        if(!task.status.equals("running"))
+            throw new ResponseStatusException(CONFLICT,"任务已更新，请刷新列表");
+        task.status="pending";
+        task.updatedAt=Instant.now();
+        return view(task,null);
+    }
+
+    View correct(UUID owner, UUID taskId, Invoice invoice) {
+        users.locked(owner).orElseThrow(QueueService::missing);
+        var t=own(owner,taskId);
+        if(!t.status.equals("pending"))
+            throw new ResponseStatusException(CONFLICT,"仅可校对排队中的任务，请先暂停");
+        fill(t,invoice);
+        t.updatedAt=Instant.now();
         return view(t,null);
     }
 

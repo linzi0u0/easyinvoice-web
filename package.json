@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "node server/start.mjs",
+    "preview:linked": "node scripts/preview-linked.mjs",
     "predev": "node scripts/assets.mjs",
     "prebuild": "node scripts/assets.mjs",
     "test": "node --experimental-strip-types --test tests/*.mjs",

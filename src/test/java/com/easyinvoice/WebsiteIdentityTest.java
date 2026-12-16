@@ -20,7 +20,8 @@ class WebsiteIdentityTest {
                 var headers = exchange.getRequestHeaders();
                 boolean validPost = "https://vizsell.com".equals(headers.getFirst("Origin"))
                     && "1".equals(headers.getFirst("X-EasyInvoice"));
-                boolean cookie = "__Host-einvoice=test".equals(headers.getFirst("Cookie"));
+                boolean cookie = "__Host-einvoice=test".equals(headers.getFirst("Cookie")) ||
+                    ("__Host-einvoice="+"f".repeat(64)).equals(headers.getFirst("Cookie"));
                 String path = exchange.getRequestURI().getPath();
                 if (path.equals("/api/login") && validPost && "192.0.2.1".equals(headers.getFirst("X-Real-IP"))) {
                     exchange.getResponseHeaders().add("Set-Cookie","__Host-einvoice=test; Secure; HttpOnly; Path=/");
@@ -47,6 +48,16 @@ class WebsiteIdentityTest {
             var identity = new WebsiteIdentity(accounts,request,"http://127.0.0.1:"+site.getAddress().getPort());
             assertSame(expected,identity.authenticate(new AccountsApi.Credentials("Tester","example-only"),false));
             assertTrue(loggedOut.get());
+            expected.id=java.util.UUID.randomUUID();
+            request.addHeader("X-EasyInvoice","1");
+            request.addHeader("X-Owner","a".repeat(64));
+            var denied=org.springframework.web.server.ResponseStatusException.class;
+            assertThrows(denied,identity::workspaceOwner);
+            request.setCookies(new jakarta.servlet.http.Cookie("__Host-einvoice","f".repeat(64)));
+            assertEquals(expected.id,identity.workspaceOwner());
+            request.removeHeader("X-Owner");
+            request.addHeader("X-Owner","b".repeat(64));
+            assertThrows(denied,identity::workspaceOwner);
         } finally {
             site.stop(0);
         }

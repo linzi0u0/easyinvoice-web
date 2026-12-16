@@ -50,6 +50,13 @@ async function assist() {
       if (/验证码|校验码|密码/.test(hint)) continue;
       const match = fields.find(([pattern]) => pattern.test(hint));
       if (!match?.[1]) continue;
+      // The portal changes the amount label after it recognizes a 20-digit number.
+      if (
+        match === fields[3] &&
+        task.invoiceNumber.length === 20 &&
+        /不含税/.test(hint)
+      )
+        continue;
       seen.add(input);
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
@@ -71,7 +78,7 @@ async function assist() {
     );
     if (
       !result ||
-      !text.includes(task.invoiceNumber) ||
+      !text.match(/\d+/g)?.includes(task.invoiceNumber) ||
       /验证码错误|验证码失效/.test(text)
     ) {
       tip.textContent =

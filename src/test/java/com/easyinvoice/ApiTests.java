@@ -94,8 +94,50 @@ class ApiTests {
         try(var stream=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
             var names=new HashSet<String>();
             for(var entry=stream.getNextEntry();entry!=null;entry=stream.getNextEntry()) names.add(entry.getName());
-            assertEquals(Set.of("results.json",task.id()+".png"),names);
+            assertEquals(Set.of("results.json","results.xlsx",task.id()+".png"),names);
         }
+    }
+
+    @Test void scopedResumeCorrectionAndProgress() throws Exception {
+        var owner=account();
+        var first=batch(owner);
+        var second=batch(owner);
+        var t=service.next(owner,second);
+        assertEquals(second,t.batchId());
+        assertEquals(1,service.list(owner).stream().filter(b->b.id().equals(second)).findFirst().orElseThrow().running());
+        assertThrows(ResponseStatusException.class,()->service.next(owner,first));
+        assertThrows(ResponseStatusException.class,()->service.release(account(),t.id()));
+        service.release(owner,t.id());
+        var correction=new QueueService.Invoice("","00000000000000000077","20261110","150.70");
+        assertThrows(ResponseStatusException.class,()->service.correct(account(),t.id(),correction));
+        service.correct(owner,t.id(),correction);
+        var resumed=service.next(owner,second);
+        assertEquals(t.id(),resumed.id());
+        assertEquals("150.70",resumed.amount());
+        assertEquals(2,resumed.attempts());
+        service.report(owner,t.id(),new QueueService.Report("一致","=1+2",null,false));
+        assertThrows(ResponseStatusException.class,()->service.correct(owner,t.id(),correction));
+        assertThrows(ResponseStatusException.class,()->service.next(account(),second));
+        var last=service.next(owner,second);
+        service.report(owner,last.id(),new QueueService.Report("跳过",null,null,true));
+        assertNull(service.next(owner,second));
+        assertEquals(first,service.next(owner,first).batchId());
+        var summary=service.list(owner).stream().filter(b->b.id().equals(second)).findFirst().orElseThrow();
+        assertEquals(1,summary.done());
+        assertEquals(1,summary.failed());
+        var xlsx=tools.excel(service.bundle(owner,second,false));
+        try(var stream=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(xlsx))) {
+            for(var e=stream.getNextEntry();e!=null;e=stream.getNextEntry()) {
+                if(e.getName().equals("xl/worksheets/sheet1.xml")) {
+                    var sheet=new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+                    assertTrue(sheet.contains("00000000000000000077"));
+                    assertTrue(sheet.contains("=1+2"));
+                    assertFalse(sheet.contains("<f>"));
+                    return;
+                }
+            }
+        }
+        fail("Missing Excel sheet");
     }
 
     @Autowired PythonTools tools;

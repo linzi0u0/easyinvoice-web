@@ -52,7 +52,7 @@ public class Application implements WebMvcConfigurer {
         return http.csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
-                .requestMatchers("/api/auth/login", "/api/auth/register", "/extension/**", "/error").permitAll()
+                .requestMatchers("/api/auth/login", "/api/auth/register", "/api/workspace/**", "/extension/**", "/error").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(o -> o.jwt(j -> {})).build();
     }
