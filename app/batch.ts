@@ -7,7 +7,18 @@ export type Row = Fields & {
   busy: string;
   error?: string;
   preview?: string;
-  result: "" | "查验一致" | "查验异常";
+  check?: string;
+  source?: string;
+  ref?: string;
+  upload?: string;
+  result:
+    | ""
+    | "查验一致"
+    | "查验异常"
+    | "核验通过"
+    | "信息不一致"
+    | "发票作废"
+    | "红字发票";
 };
 export const status = (r: Row) =>
   r.busy || r.result || (complete(r) ? "待查验" : "待补全");
@@ -19,9 +30,8 @@ export const money = (n: number) =>
     maximumFractionDigits: 2,
   });
 
-export async function download(rows: Row[]) {
-  const { zipSync, strToU8 } = await import("fflate");
-  const data = rows.map((r) => ({
+export function details(rows: Row[]) {
+  return rows.map((r) => ({
     文件名: r.file.name,
     发票号码: r.number,
     发票代码: r.code,
@@ -29,7 +39,13 @@ export async function download(rows: Row[]) {
     金额: r.amount,
     状态: status(r),
     提示: r.error ?? "",
+    来源: r.source || (r.result ? "手动记录" : ""),
+    查验流水: r.ref || "",
   }));
+}
+export async function download(rows: Row[]) {
+  const { zipSync, strToU8 } = await import("fflate");
+  const data = details(rows);
   function cell(value: string) {
     // Protect spreadsheet imports from formulas and keep long identifiers as text.
     if (/^[\s]*[=+@-]/.test(value) && !/^-\d+(\.\d+)?$/.test(value))

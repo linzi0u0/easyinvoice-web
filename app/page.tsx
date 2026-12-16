@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowUpRight,
   Check,
   ChevronRight,
   CircleHelp,
@@ -20,9 +19,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { blank, validDate } from "./fields";
+import { Account, api, retrieve, type Session } from "./account";
+import { blank, complete, validDate } from "./fields";
 import {
   download,
+  details,
   droppedFiles,
   money,
   showDate,
@@ -32,8 +33,6 @@ import {
 import { Tray, UploadArt, Wave } from "./art";
 import { read, stopOCR } from "./read";
 
-const official =
-  "https://inv-veri.chinatax.gov.cn/fpcygzfw/national-invoice-check";
 const filters = ["全部", "待补全", "待查验", "已记录"];
 const results = ["", "查验一致", "查验异常"] as const;
 
@@ -86,9 +85,9 @@ function Editor({
   const [draft, setDraft] = useState(row);
   const [copied, setCopied] = useState("");
   const [error, setError] = useState("");
-  async function copy(k: keyof typeof blank) {
+  async function copy(k: keyof typeof blank | "check") {
     try {
-      await navigator.clipboard.writeText(draft[k]);
+      await navigator.clipboard.writeText(draft[k] ?? "");
       setCopied(k);
       setTimeout(() => setCopied(""), 1500);
     } catch {
@@ -120,12 +119,13 @@ function Editor({
             );
           }}
         >
-          <p>{row.error || "核对票面信息后，逐项复制到查验平台。"}</p>
+          <p>{row.error || "请核对票面信息，普通发票请补全校验码。"}</p>
           {(
             [
               ["number", "发票号码", "8 或 20 位数字", "[0-9]{8}|[0-9]{20}"],
               ["code", "发票代码", "数电票可留空", "[0-9]{10}|[0-9]{12}"],
               ["date", "开票日期", "如 20261216", "[0-9]{8}"],
+              ["check", "校验码后 6 位", "普通发票按需填写", "[0-9]{6}"],
               [
                 "amount",
                 "金额（元）",
@@ -139,7 +139,7 @@ function Editor({
               <div className="field">
                 <input
                   id={k}
-                  value={draft[k]}
+                  value={draft[k] ?? ""}
                   placeholder={placeholder}
                   pattern={pattern}
                   title={placeholder}
@@ -150,6 +150,8 @@ function Editor({
                       ...draft,
                       [k]: e.target.value.trim(),
                       result: "",
+                      source: "",
+                      ref: "",
                     });
                   }}
                 />
@@ -164,20 +166,23 @@ function Editor({
               </div>
             </div>
           ))}
-          <a
-            className="btn link"
-            href={official}
-            target="_blank"
-            rel="noreferrer"
-          >
-            前往全国增值税发票查验平台 <ArrowUpRight />
-          </a>
-          <label htmlFor="result">手动记录官网结果</label>
+
+          {draft.ref && (
+            <p>
+              服务返回 {draft.result} · {draft.ref}
+            </p>
+          )}
+          <label htmlFor="result">手动记录（不视为系统核验）</label>
           <select
             id="result"
-            value={draft.result}
+            value={draft.ref ? "" : draft.result}
             onChange={(e) =>
-              setDraft({ ...draft, result: e.target.value as Row["result"] })
+              setDraft({
+                ...draft,
+                result: e.target.value as Row["result"],
+                source: e.target.value ? "手动记录" : "",
+                ref: "",
+              })
             }
           >
             {results.map((r) => (
@@ -210,11 +215,87 @@ export default function Home() {
   const [notice, setNotice] = useState("");
   const [drag, setDrag] = useState(false);
   const [modal, setModal] = useState<"help" | "clear" | Row | null>(null);
+  const [session, setSession] = useState<Session>({
+    user: null,
+    free: true,
+    ready: false,
+    pay: false,
+  });
+  const [panel, setPanel] = useState<"account" | "verify" | "share" | null>(
+    null,
+  );
+  const [progress, setProgress] = useState("");
+  const [shareKey, setShareKey] = useState("");
+  const uid = session.user?.id || "";
+  const refresh = async () => setSession(await api("me"));
+  useEffect(() => {
+    refresh().catch(() => setNotice("账户服务暂不可用，当前仅本地处理。"));
+    function handleShare() {
+      const key = location.hash.match(/^#share=([a-f0-9]{64})$/)?.[1];
+      if (key) {
+        setShareKey(key);
+        setPanel("share");
+        history.replaceState(null, "", location.pathname);
+      }
+    }
+    handleShare();
+    window.addEventListener("hashchange", handleShare);
+    return () => window.removeEventListener("hashchange", handleShare);
+  }, []);
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const nextId = useRef(0);
   const lock = useRef(false);
   const busy = rows.filter((r) => r.busy).length;
+  const blocked = !!busy || !!progress;
+  const eligible = rows.filter((r) => complete(r) && !r.result);
+  async function exportRows() {
+    setProgress("正在生成明细…");
+    try {
+      if (!uid) return await download(rows);
+      const bundle = await api("package", uid, {
+        rows: details(rows).map((v, i) => ({ ...v, check: rows[i].check })),
+      });
+      await retrieve(bundle.id, bundle.name, uid);
+      setNotice("已保存至个人空间的下载记录。");
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "导出失败");
+    } finally {
+      setProgress("");
+    }
+  }
+  async function checkBatch() {
+    setPanel(null);
+    let count = 0;
+    try {
+      for (const r of eligible) {
+        setProgress("正在查验 " + ++count + " / " + eligible.length);
+        const { number, code, date, amount, check } = r;
+        const out = await api("verify", uid, {
+          number,
+          code,
+          date,
+          amount,
+          check,
+        });
+        patch(r.id, {
+          result: out.status,
+          ref: out.ref,
+          source: "接口核验",
+          error: undefined,
+        });
+      }
+      setNotice("查验完成，共 " + count + " 份。");
+    } catch (e) {
+      setNotice(
+        "查验暂停，保留已完成结果。" +
+          (e instanceof Error ? e.message : "服务不可用"),
+      );
+    } finally {
+      setProgress("");
+      void refresh().catch(() => {});
+    }
+  }
   const recorded = rows.filter((r) => r.result).length;
   const total =
     rows.reduce((sum, r) => sum + Math.round(Number(r.amount) * 100), 0) / 100;
@@ -243,7 +324,7 @@ export default function Home() {
   }, [rows.length]);
 
   async function ingest(list: File[]) {
-    if (lock.current || !list.length) return;
+    if (lock.current || progress || !list.length) return;
     const batch: Row[] = [];
     const key = (f: File) => [f.name, f.lastModified, f.size].join("/");
     const seen = new Set(rows.map((r) => key(r.file)));
@@ -280,6 +361,19 @@ export default function Home() {
     setRows((old) => [...old, ...batch]);
     try {
       for (const r of batch) {
+        if (uid) {
+          patch(r.id, { busy: "上传中" });
+          try {
+            await api("upload", uid, r.file);
+            patch(r.id, { upload: "已保存" });
+          } catch (e) {
+            patch(r.id, { upload: "未保存" });
+            setNotice(
+              "部分原件未保存，仍可在本地校对。" +
+                (e instanceof Error ? e.message : ""),
+            );
+          }
+        }
         patch(r.id, { busy: "读取中" });
         try {
           const fields = await read(
@@ -321,11 +415,14 @@ export default function Home() {
               <CircleHelp />
               使用指南
             </button>
-            <i />
-            <a href={official} target="_blank" rel="noreferrer">
-              官方查验平台
-              <ArrowUpRight />
-            </a>
+
+            <button
+              disabled={blocked}
+              className="btn access"
+              onClick={() => setPanel("account")}
+            >
+              {uid ? "个人空间" : "登录 / 注册"}
+            </button>
           </div>
         </nav>
       </header>
@@ -333,25 +430,40 @@ export default function Home() {
         <div className="heading">
           <div>
             <h1>发票工作台</h1>
-            <p>批量识别发票信息，核对并记录查验结果。</p>
+            <p>
+              {uid
+                ? "文件与明细将保存到个人空间。"
+                : "游客文件仅在本机处理，登录后可保存记录。"}
+            </p>
           </div>
-          <button
-            className="btn export"
-            disabled={!rows.length || !!busy}
-            onClick={() =>
-              download(rows).catch(() => setNotice("导出失败，请重试。"))
-            }
-          >
-            <Download />
-            导出结果
-          </button>
+          <div className="actions batchActions">
+            <button
+              className="btn"
+              disabled={!rows.length || blocked}
+              onClick={exportRows}
+            >
+              <Download />
+              导出结果
+            </button>
+            <button
+              className="btn primary"
+              disabled={blocked}
+              onClick={() => setPanel(uid ? "verify" : "account")}
+            >
+              <ShieldCheck />
+              批量查验
+              <span>
+                {!session.ready ? "待开通" : session.free ? "免费" : "按次"}
+              </span>
+            </button>
+          </div>
         </div>
         <div className="top">
           <section
             className={"drop" + (drag ? " drag" : "")}
             onDragOver={(e) => {
               e.preventDefault();
-              setDrag(!busy);
+              setDrag(!blocked);
             }}
             onDragLeave={(e) => {
               if (
@@ -363,7 +475,7 @@ export default function Home() {
             onDrop={async (e) => {
               e.preventDefault();
               setDrag(false);
-              if (busy) return;
+              if (blocked) return;
               try {
                 await ingest(await droppedFiles(e.dataTransfer));
               } catch {
@@ -397,7 +509,7 @@ export default function Home() {
                 />
               ))}
               <button
-                disabled={!!busy}
+                disabled={blocked}
                 className="btn primary"
                 onClick={() => files.current?.click()}
               >
@@ -405,7 +517,7 @@ export default function Home() {
                 选择文件
               </button>
               <button
-                disabled={!!busy}
+                disabled={blocked}
                 className="btn"
                 onClick={() => folder.current?.click()}
               >
@@ -438,6 +550,11 @@ export default function Home() {
             </div>
           </section>
         </div>
+        {progress && (
+          <div className="notice" role="status">
+            {progress}
+          </div>
+        )}
         {notice && (
           <div className="notice" role="status">
             {notice}
@@ -463,7 +580,7 @@ export default function Home() {
                 />
               </label>
               <button
-                disabled={!rows.length || !!busy}
+                disabled={!rows.length || blocked}
                 onClick={() => setModal("clear")}
               >
                 <Trash2 />
@@ -519,6 +636,13 @@ export default function Home() {
                   <FileImage />
                 )}
                 <span title={r.file.name}>{r.file.name}</span>
+                {r.upload && (
+                  <small
+                    className={r.upload === "已保存" ? "synced" : "unsynced"}
+                  >
+                    {r.upload}
+                  </small>
+                )}
               </div>
               <span>
                 {r.number || "—"}
@@ -529,16 +653,20 @@ export default function Home() {
               <span>
                 <small className="badge" data-status={status(r)}>
                   {r.busy && <LoaderCircle />}
+                  {r.result && !r.ref ? "手动 · " : ""}
                   {status(r)}
                 </small>
               </span>
               <div className="ops">
-                <button disabled={!!r.busy} onClick={() => setModal(r)}>
+                <button
+                  disabled={!!r.busy || !!progress}
+                  onClick={() => setModal(r)}
+                >
                   校对查验
                   <ChevronRight />
                 </button>
                 <button
-                  disabled={!!r.busy}
+                  disabled={!!r.busy || !!progress}
                   aria-label={"移除" + r.file.name}
                   onClick={() =>
                     setRows((old) => old.filter((x) => x.id !== r.id))
@@ -552,7 +680,9 @@ export default function Home() {
         </section>
         <footer>
           <ShieldCheck />
-          发票仅在当前浏览器处理，不上传服务器。关闭页面前请导出结果。
+          {uid
+            ? "登录后导入的原件和导出包会保存在个人空间，可随时删除。"
+            : "游客识别仅在当前浏览器进行，刷新前请导出结果。"}
         </footer>
       </main>
       {modal === "help" && (
@@ -569,11 +699,11 @@ export default function Home() {
             </p>
             <b>3　查验并导出</b>
             <p>
-              复制所需字段到官方平台，按页面提示完成查验，再返回手动记录结果。导出包包含全部明细的
+              登录后可在工作台查看批量查验的开通状态。手动记录会单独标注来源。导出包包含全部明细的
               CSV 和 JSON，不含原件。
             </p>
             <p>
-              <LockKeyhole /> 刷新或关闭页面会清除本批数据。
+              <LockKeyhole /> 关闭页面会清空工作台。个人空间的文件需单独删除。
             </p>
           </div>
         </Modal>
@@ -616,6 +746,75 @@ export default function Home() {
             setModal(advance && next ? next : null);
           }}
         />
+      )}
+      {panel === "account" && (
+        <Modal
+          title={uid ? "个人空间" : "登录 EasyInvoice"}
+          close={() => setPanel(null)}
+        >
+          <Account
+            session={session}
+            refresh={refresh}
+            close={() => setPanel(null)}
+            logout={() => {
+              setRows([]);
+              setQuery("");
+              setNotice("");
+              setPanel(null);
+              setSession({ ...session, user: null });
+            }}
+          />
+        </Modal>
+      )}
+      {panel === "share" && (
+        <Modal title="收到一份发票明细" close={() => setPanel(null)}>
+          <div className="guide">
+            <p>链接有效期为 24 小时，请确认分享来源可信后下载。</p>
+            <button
+              className="btn primary"
+              onClick={async () => {
+                try {
+                  await retrieve(shareKey, "发票明细.zip", "");
+                } catch {
+                  setNotice("分享已撤销或已过期");
+                }
+                setPanel(null);
+              }}
+            >
+              下载明细包
+            </button>
+          </div>
+        </Modal>
+      )}
+      {panel === "verify" && (
+        <Modal title="批量查验" close={() => setPanel(null)}>
+          <div className="guide">
+            <b>
+              待查验 {eligible.length} 份 ·{" "}
+              {session.free
+                ? "当前免费"
+                : "剩余 " + session.user?.credits + " 次"}
+            </b>
+            {session.ready && (
+              <p>
+                请核对票号、代码、日期、金额和校验码。确认后，仅将待查验发票的这些字段提交给腾讯云核验。
+              </p>
+            )}
+            {!session.ready ? (
+              <p role="status">
+                站内核验服务暂未开通。本批未提交、未扣次，仍可校对和导出。
+              </p>
+            ) : (
+              <button
+                className="btn primary"
+                disabled={!eligible.length}
+                onClick={checkBatch}
+              >
+                确认查验 {eligible.length} 份
+              </button>
+            )}
+          </div>
+        </Modal>
       )}
     </>
   );

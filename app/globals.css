@@ -783,3 +783,159 @@ form [role="alert"] {
     padding: 5px 7px;
   }
 }
+.access.btn {
+  color: var(--blue);
+  background: #eff5ff;
+  border-color: #dae6ff;
+  height: 37px;
+  padding: 0 15px;
+}
+.batchActions .primary span {
+  font-size: 11px;
+  background: #ffffff30;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.signin,
+.account {
+  padding: 24px;
+}
+.signin input,
+.share input {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  width: 100%;
+  margin-bottom: 6px;
+}
+.signin button.primary {
+  margin-top: 10px;
+}
+.switch {
+  margin-top: 8px;
+  color: var(--blue);
+}
+.account .filters {
+  padding: 14px 0;
+  gap: 8px;
+}
+.identity,
+.entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.entry {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+  overflow-wrap: anywhere;
+}
+.account .actions {
+  gap: 16px;
+  font-size: 13px;
+  color: var(--blue);
+}
+.account svg.lucide {
+  width: 16px;
+}
+.account p,
+.signin p {
+  font-size: 13px;
+  line-height: 1.75;
+}
+.account > p {
+  margin-top: 14px;
+}
+.account [role="alert"],
+.share,
+.prices {
+  background: #f4f8ff;
+  color: var(--blue);
+  padding: 15px;
+  border-radius: 10px;
+}
+.share input {
+  background: #fff;
+  margin-top: 8px;
+}
+.prices {
+  padding: 28px;
+  text-align: center;
+}
+.prices h2 {
+  color: var(--ink);
+  font-size: 26px;
+  margin: 6px 0;
+}
+.prices svg,
+.prices button {
+  margin-top: 14px;
+}
+.synced,
+.unsynced {
+  font-size: 11px;
+  flex: none;
+  color: #047858;
+}
+.unsynced,
+.badge[data-status="发票作废"],
+.badge[data-status="信息不一致"] {
+  color: #ac392b;
+}
+.badge[data-status="核验通过"] {
+  color: #047858;
+  background: #e0f9f0;
+}
+@media (max-width: 760px) {
+  .navlinks a {
+    display: none;
+  }
+  .navlinks .access.btn {
+    font-size: 12px;
+    padding: 0 9px;
+    height: 32px;
+  }
+  .heading {
+    flex-wrap: wrap;
+    gap: 13px;
+  }
+  .batchActions {
+    gap: 8px;
+  }
+  .batchActions .btn {
+    font-size: 12px;
+    padding: 0 10px;
+    height: 36px;
+  }
+  .batchActions svg.lucide {
+    width: 15px;
+  }
+  .account .filters button {
+    padding-inline: 7px;
+  }
+  .account {
+    padding: 16px;
+  }
+  .heading p {
+    display: block;
+    font-size: 12px;
+  }
+  .brand {
+    font-size: 17px;
+  }
+}
+@media (max-width: 550px) {
+  .batchActions {
+    width: 100%;
+  }
+  .batchActions button {
+    flex: auto;
+  }
+}
+@media (max-width: 350px) {
+  .navlinks button:first-child {
+    display: none;
+  }
+}
