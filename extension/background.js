@@ -94,6 +94,17 @@ async function route(msg, sender) {
   )
     return;
   if (msg.type === "form") return { ...job.task, fromSite: !!job.site };
+  if (msg.type === "captcha-ocr") {
+    if (!(await session())) return { ok: false, error: "未登录" };
+    try {
+      return await api("captcha/ocr", {
+        imageBase64: msg.imageBase64 || "",
+        hint: msg.hint || "",
+      });
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
   if (job.site) return websiteResult(msg, job);
   if (!(await session())) return;
   if (msg.type === "rate-limit") {

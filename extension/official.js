@@ -1,7 +1,8 @@
-// Only populate blank invoice fields. The user controls the challenge and submission.
+// Automates: fill invoice fields -> fetch captcha -> server OCR -> fill captcha -> submit -> collect result.
 async function assist() {
   const task = await chrome.runtime.sendMessage({ type: "form" });
   if (!task) return;
+
   const box = document.createElement("aside"),
     tip = document.createElement("p"),
     button = document.createElement("button");
@@ -10,13 +11,12 @@ async function assist() {
   button.textContent = task.fromSite ? "重新读取结果" : "回传本票结果";
   button.style.cssText =
     "padding:8px 14px;color:#fff;background:#2363ea;border:0;border-radius:8px;cursor:pointer";
-  tip.textContent =
-    "EasyInvoice · 请补全并核对票面字段，亲自完成验证码和提交。";
-  if (task.fromSite)
-    tip.textContent =
-      "核对票面并完成验证码，点击「查验」。匹配的结果将自动保存到 Vizsell。";
+  tip.textContent = task.fromSite
+    ? "EasyInvoice · 正在自动填写、识别验证码并查验…"
+    : "EasyInvoice · 请补全并核对票面字段，亲自完成验证码和提交。";
   box.append(tip, button);
   document.body.append(box);
+
   const fields = [
     [/发票代码/, task.invoiceCode],
     [/发票号码|票据号码/, task.invoiceNumber],
@@ -25,7 +25,21 @@ async function assist() {
   ];
   const seen = new WeakSet();
   let sending = false,
-    paused = false;
+    paused = false,
+    busy = false,
+    autoStarted = false;
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function setInput(input, value) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(
+      input,
+      value,
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
   async function collect(manual) {
     if (sending || paused) return;
     const visible = document.body.innerText.replace(box.innerText, "");
@@ -67,6 +81,125 @@ async function assist() {
       };
     }
   }
+
+  function captchaImg() {
+    return [...document.querySelectorAll("img")].find(
+      (e) =>
+        (e.naturalWidth === 120 && e.naturalHeight === 50) ||
+        (e.src || "").includes("code."),
+    );
+  }
+
+  function captchaHint() {
+    const m = document.body.innerText.match(/请输入验证码[^\n]*/);
+    return m ? m[0].trim() : "";
+  }
+
+  async function waitFreshCaptcha(prev) {
+    for (let i = 0; i < 40; i++) {
+      const img = [...document.querySelectorAll("img")].find(
+        (e) =>
+          (e.src || "").startsWith("data:image") &&
+          e.naturalWidth === 120 &&
+          e.naturalHeight === 50 &&
+          e.src !== prev,
+      );
+      if (img) return img;
+      await sleep(150);
+    }
+    return null;
+  }
+
+  async function solveCaptcha() {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const img = captchaImg();
+      if (!img) return "";
+      const prev = img.src;
+      img.click();
+      const fresh = await waitFreshCaptcha(prev);
+      if (!fresh) return "";
+      let b64 = fresh.src.split(",")[1] || "";
+      try {
+        b64 = decodeURIComponent(b64);
+      } catch (e) {}
+      b64 = b64.replace(/\s+/g, "");
+      const ocr = await chrome.runtime
+        .sendMessage({ type: "captcha-ocr", imageBase64: b64, hint: captchaHint() })
+        .catch(() => null);
+      if (ocr?.text && Number(ocr.conf ?? 0) >= 0.8)
+        return String(ocr.text).toUpperCase().replace(/\s+/g, "");
+    }
+    return "";
+  }
+
+  async function submitOnce() {
+    const ans = await solveCaptcha();
+    if (!ans) return "skip";
+    const inputs = [...document.querySelectorAll("input.t-input__inner")];
+    const ci =
+      inputs[4] ||
+      [...document.querySelectorAll("input")].find(
+        (i) =>
+          /验证码/.test(
+            i.closest(".t-form__item,.t-form-item,.el-form-item")?.innerText ||
+              i.placeholder ||
+              "",
+          ),
+      );
+    if (!ci) return "";
+    setInput(ci, ans);
+    const btn = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent.replace(/\s+/g, "") === "查验",
+    );
+    if (!btn) return "";
+    btn.click();
+    for (let i = 0; i < 60; i++) {
+      await sleep(200);
+      if (tip) tip.textContent = "EasyInvoice · 已提交，等待查验结果…";
+      const t = document.body.innerText.replace(/\s+/g, " ");
+      if (t.includes("访问过于频繁")) {
+        paused = true;
+        observer.disconnect();
+        void chrome.runtime.sendMessage({ type: "rate-limit", id: task.id });
+        return "rate-limit";
+      }
+      if (t.includes("验证码错误") || t.includes("验证码失效")) return "retry";
+      if (/查验结果\s*[:：]/.test(t)) return "result";
+      if (t.includes("单张发票每天最多查验5次")) {
+        paused = true;
+        observer.disconnect();
+        void chrome.runtime.sendMessage({ type: "rate-limit", id: task.id });
+        return "rate-limit";
+      }
+    }
+    return "timeout";
+  }
+
+  async function automate() {
+    if (busy || sending || paused) return;
+    busy = true;
+    try {
+      for (let round = 0; round < 5; round++) {
+        if (paused || sending) return;
+        const r = await submitOnce();
+        if (r === "result") {
+          await collect(false);
+          return;
+        }
+        if (r === "rate-limit" || r === "timeout") return;
+        if (r === "skip" || r === "retry") {
+          await sleep(500);
+          continue;
+        }
+        return;
+      }
+      tip.textContent =
+        "EasyInvoice · 验证码未能通过，请检查验证码或稍后重试。";
+    } finally {
+      busy = false;
+    }
+  }
+
   function inspect() {
     if (document.body.innerText.includes("访问过于频繁")) {
       paused = true;
@@ -109,14 +242,19 @@ async function assist() {
       )
         continue;
       seen.add(input);
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value",
-      ).set.call(input, match[1]);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      setInput(input, match[1]);
+    }
+    if (task.fromSite && !autoStarted) {
+      const values = [...document.querySelectorAll("input")].map((i) => i.value);
+      if (task.invoiceNumber && values.includes(String(task.invoiceNumber))) {
+        autoStarted = true;
+        setTimeout(() => {
+          void automate();
+        }, 800);
+      }
     }
   }
+
   const observer = new MutationObserver(inspect);
   observer.observe(document.body, {
     childList: true,

@@ -47,10 +47,17 @@ class PythonTools {
         }
     }
 
-    private Path run(Path dir,String script,Path input) throws IOException,InterruptedException {
+    private Path run(Path dir,String script,Path input,String... extra) throws IOException,InterruptedException {
         var stdout=dir.resolve("stdout");
-        var builder=new ProcessBuilder(python,"-B","-X","utf8",Path.of("python",script).toAbsolutePath().toString(),
-            input.toString()).directory(dir.toFile()).redirectOutput(stdout.toFile())
+        var cmd=new ArrayList<String>();
+        cmd.add(python);
+        cmd.add("-B");
+        cmd.add("-X");
+        cmd.add("utf8");
+        cmd.add(Path.of("python",script).toAbsolutePath().toString());
+        cmd.add(input.toString());
+        Collections.addAll(cmd,extra);
+        var builder=new ProcessBuilder(cmd).directory(dir.toFile()).redirectOutput(stdout.toFile())
             .redirectError(ProcessBuilder.Redirect.DISCARD);
         builder.environment().keySet().removeIf(k -> k.startsWith("JWT_") || k.startsWith("BILLING_") || k.startsWith("XORPAY_"));
         var proc=builder.start();
@@ -78,6 +85,25 @@ class PythonTools {
             var output=run(dir,"invoice_ocr.py",input);
             var data=json.readTree(Files.readString(output).strip().lines().reduce((a,b)->b).orElse(""));
             if(data==null || !data.has("fields")) throw new IOException();
+            return data;
+        });
+    }
+
+    Object captcha(String imageBase64,String hint) {
+        return isolated(dir -> {
+            if(imageBase64==null || imageBase64.isBlank()) throw new ResponseStatusException(BAD_REQUEST,"缺少验证码图片");
+            var b64=imageBase64;
+            int comma=b64.indexOf(',');
+            if(comma>=0) b64=b64.substring(comma+1);
+            byte[] bytes;
+            try { bytes=Base64.getMimeDecoder().decode(b64); }
+            catch(IllegalArgumentException e) { throw new ResponseStatusException(BAD_REQUEST,"验证码图片格式错误"); }
+            if(bytes.length==0 || bytes.length>2_000_000) throw new ResponseStatusException(BAD_REQUEST,"验证码图片为空或过大");
+            var input=dir.resolve("captcha.png");
+            Files.write(input,bytes);
+            var output=run(dir,"captcha_ocr.py",input,hint==null?"":hint);
+            var data=json.readTree(Files.readString(output).strip().lines().reduce((a,b)->b).orElse(""));
+            if(data==null || !data.has("text")) throw new IOException();
             return data;
         });
     }

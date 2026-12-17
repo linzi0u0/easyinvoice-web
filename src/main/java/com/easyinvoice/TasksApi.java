@@ -72,6 +72,13 @@ class TasksApi {
     @PostMapping("/recognize")
     Object recognize(@RequestParam("file") MultipartFile file) { return tools.recognize(file); }
 
+    record CaptchaInput(@Size(max=4_000_000) String imageBase64,@Size(max=80) String hint) {}
+
+    @PostMapping("/captcha/ocr")
+    Object captcha(@RequestBody @Valid CaptchaInput body) {
+        return tools.captcha(body.imageBase64(),body.hint());
+    }
+
     @GetMapping("/package/{batchId}")
     ResponseEntity<byte[]> download(Authentication auth,@PathVariable UUID batchId) {
         return export(uid(auth),batchId,false);
