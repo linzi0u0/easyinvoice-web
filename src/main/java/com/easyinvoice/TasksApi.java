@@ -79,6 +79,8 @@ class TasksApi {
         return tools.captcha(body.imageBase64(),body.hint());
     }
 
+    Object captcha(String imageBase64,String hint) { return tools.captcha(imageBase64,hint); }
+
     @GetMapping("/package/{batchId}")
     ResponseEntity<byte[]> download(Authentication auth,@PathVariable UUID batchId) {
         return export(uid(auth),batchId,false);

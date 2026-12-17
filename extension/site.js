@@ -129,10 +129,15 @@
     return { ok: true, next };
   }
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+    if (!active || sender.id !== chrome.runtime.id || sender.tab) return;
+    if (msg.type === "site-ocr") {
+      post(active.owner, "captcha/ocr", {
+        imageBase64: msg.imageBase64 || "",
+        hint: msg.hint || "",
+      }).then(reply, (e) => reply({ ok: false, error: e.message }));
+      return true;
+    }
     if (
-      !active ||
-      sender.id !== chrome.runtime.id ||
-      sender.tab ||
       msg.id !== active.task.id ||
       !["site-result", "site-paused", "site-closed"].includes(msg.type)
     )

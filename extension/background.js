@@ -27,7 +27,9 @@ async function webJob(msg, sender, job) {
   if (job && (!job.site || job.desk !== desk))
     return { ok: false, error: "已有查验任务，请回到原页面继续或暂停" };
   if (msg.type === "site-ready") return { ok: true };
-  if (msg.type !== "site-open" || msg.task?.status !== "running") return;
+  if (msg.type !== "site-open" || !msg.task) return;
+  if (job && job.site && job.desk === desk)
+    await chrome.tabs.remove(job.official).catch(() => {});
   const tab = await chrome.tabs.create({ url: "about:blank" });
   await chrome.storage.session.set({
     job: { site: true, desk, official: tab.id, task: msg.task },
@@ -95,15 +97,27 @@ async function route(msg, sender) {
     return;
   if (msg.type === "form") return { ...job.task, fromSite: !!job.site };
   if (msg.type === "captcha-ocr") {
-    if (!(await session())) return { ok: false, error: "未登录" };
-    try {
-      return await api("captcha/ocr", {
-        imageBase64: msg.imageBase64 || "",
-        hint: msg.hint || "",
-      });
-    } catch (e) {
-      return { ok: false, error: e.message };
+    const body = {
+      imageBase64: msg.imageBase64 || "",
+      hint: msg.hint || "",
+    };
+    if (await session()) {
+      try {
+        return await api("captcha/ocr", body);
+      } catch (e) {
+        return { ok: false, error: e.message };
+      }
     }
+    if (job.site) {
+      try {
+        const r = await chrome.tabs.sendMessage(job.desk, {
+          type: "site-ocr",
+          ...body,
+        });
+        if (r) return r;
+      } catch (e) {}
+    }
+    return { ok: false, error: "未登录" };
   }
   if (job.site) return websiteResult(msg, job);
   if (!(await session())) return;

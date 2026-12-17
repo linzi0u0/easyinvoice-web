@@ -56,6 +56,13 @@ class WorkspaceApi {
         return queue.release(owner,id);
     }
 
+    record CaptchaInput(@jakarta.validation.constraints.Size(max=4_000_000) String imageBase64,@jakarta.validation.constraints.Size(max=80) String hint) {}
+
+    @PostMapping("/captcha/ocr")
+    Object captcha(@Valid @RequestBody CaptchaInput body) {
+        return tasks.captcha(body.imageBase64(),body.hint());
+    }
+
     @GetMapping("/batches/{id}")
     List<QueueService.View> detail(@PathVariable UUID id) {
         return queue.bundle(website.workspaceOwner(),id,false).tasks();
