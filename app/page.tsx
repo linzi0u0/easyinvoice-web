@@ -445,7 +445,7 @@ export default function Home() {
           <div className={quick.ready ? "navlinks linked" : "navlinks"}>
             <a
               className="pluginDownload"
-              href="/downloads/easyinvoice-1.3.0.zip"
+              href="/downloads/easyinvoice-1.3.1.zip"
               download
               onClick={() => setModal("install")}
             >
@@ -765,12 +765,12 @@ export default function Home() {
           <div className="install">
             <div className="pluginHead">
               <div>
-                <strong>EasyInvoice 1.3.0</strong>
+                <strong>EasyInvoice 1.3.1</strong>
                 <p>桌面浏览器 · ZIP 压缩包</p>
               </div>
               <a
                 className="btn primary"
-                href="/downloads/easyinvoice-1.3.0.zip"
+                href="/downloads/easyinvoice-1.3.1.zip"
                 download
               >
                 <Download />
