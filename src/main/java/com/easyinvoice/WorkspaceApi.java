@@ -60,6 +60,7 @@ class WorkspaceApi {
 
     @PostMapping("/captcha/ocr")
     Object captcha(@Valid @RequestBody CaptchaInput body) {
+        website.workspaceOwner();
         return tasks.captcha(body.imageBase64(),body.hint());
     }
 
