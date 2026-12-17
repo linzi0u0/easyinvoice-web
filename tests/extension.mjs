@@ -93,6 +93,8 @@ async function fixture(overrides = {}) {
     MutationObserver,
     HTMLInputElement: Field,
     Event,
+    setTimeout,
+    clearTimeout,
   });
   return { body, check, button, sent, inputs };
 }
